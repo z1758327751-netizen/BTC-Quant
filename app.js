@@ -41,6 +41,46 @@ async function loadTicker(){
   $("change").textContent="币安主备节点均不可用："+errors.join("；");
 }
 
+let binanceTickerSocket=null, binanceTickerReconnect=null;
+function connectBinanceTickerStream(){
+  if(binanceTickerSocket && (binanceTickerSocket.readyState===WebSocket.OPEN || binanceTickerSocket.readyState===WebSocket.CONNECTING))return;
+  const endpoints=[
+    "wss://stream.binance.com:9443/ws/btcusdt@miniTicker",
+    "wss://stream.binance.com:443/ws/btcusdt@miniTicker",
+    "wss://data-stream.binance.vision/ws/btcusdt@miniTicker"
+  ];
+  let index=0;
+  function connect(){
+    let socket;
+    try{socket=new WebSocket(endpoints[index%endpoints.length]);binanceTickerSocket=socket;}
+    catch(e){index++;binanceTickerReconnect=setTimeout(connect,3000);return;}
+    socket.onopen=()=>{index=0;};
+    socket.onmessage=(event)=>{
+      if(binanceTickerSocket!==socket)return;
+      try{
+        const d=JSON.parse(event.data);
+        const last=Number(d.c), open=Number(d.o), high=Number(d.h), low=Number(d.l);
+        if(![last,open,high,low].every(Number.isFinite)||last<=0||open<=0)return;
+        lastPrice=last;
+        $("price").textContent="$"+fmt(last);
+        const pct=(last/open-1)*100;
+        $("change").textContent=(pct>=0?"+":"")+pct.toFixed(2)+"% · 24小时变化";
+        $("change").style.color=pct>=0?"#75e3bf":"#ff9ca8";
+        $("high").textContent="$"+fmt(high); $("low").textContent="$"+fmt(low);
+        showConnection("Binance WebSocket 实时行情");
+      }catch(e){}
+    };
+    socket.onerror=()=>{try{socket.close();}catch(e){}};
+    socket.onclose=()=>{
+      if(binanceTickerSocket===socket)binanceTickerSocket=null;
+      index++;
+      clearTimeout(binanceTickerReconnect);
+      binanceTickerReconnect=setTimeout(connect,Math.min(15000,2000*index));
+    };
+  }
+  connect();
+}
+
 function aggregateOHLC(rows, minutes){
   const buckets=new Map(), span=minutes*60;
   for(const row of rows){
@@ -176,10 +216,10 @@ function openPaper(side){
 }
 $("paperLong").addEventListener("click",()=>openPaper("long"));
 $("paperShort").addEventListener("click",()=>openPaper("short"));
-loadTicker(); loadCandles(); loadTenMinuteForecast();
-setInterval(loadTicker,15000);
-setInterval(loadCandles,60000);
-setInterval(loadTenMinuteForecast,60000);
+loadTicker(); connectBinanceTickerStream(); loadCandles(); loadTenMinuteForecast();
+setInterval(loadTicker,30000); // REST backup; live price comes from Binance WebSocket
+setInterval(loadCandles,15000);
+setInterval(loadTenMinuteForecast,15000);
 
 
 // Binance live candlestick chart: REST history + WebSocket live kline updates.
