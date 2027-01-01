@@ -332,8 +332,8 @@ async function loadTenMinuteForecast(){
     const positiveVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v>0).length;
     const negativeVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v<0).length;
     // Aggressive observation mode: lower threshold, while retaining agreement and volatility filters.
-    const strongLong=score>=2&&positiveVotes>=3&&rsi<80&&atrPct<2.0;
-    const strongShort=score<=-2&&negativeVotes>=3&&rsi>20&&atrPct<2.0;
+    const strongLong=score>=4&&positiveVotes>=3&&rsi<80&&atrPct<2.0;
+    const strongShort=score<=-4&&negativeVotes>=3&&rsi>20&&atrPct<2.0;
     let side="wait",label="观望",headline="多空指标分歧，暂时观望";
     if(strongLong){side="long";label="积极观察：偏涨";headline="短线指标偏多（激进观察模式，未经回测）";}
     else if(strongShort){side="short";label="积极观察：偏跌";headline="短线指标偏空（激进观察模式，未经回测）";}
