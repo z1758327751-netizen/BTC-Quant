@@ -35,16 +35,3 @@
 .history-pagination button:disabled{opacity:.35}
 .history-pagination span{font-size:10px;color:#8d9bb5;text-align:center}
 
-.settlement-risk{margin-top:14px;padding:12px;background:#0c1423;border:1px solid #2b3b55;border-radius:12px}
-.risk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;font-weight:750;color:#dce7fb}
-.risk-badge{font-size:10px;font-weight:800;padding:5px 9px;border-radius:20px;white-space:nowrap}
-.risk-badge.neutral{background:#263247;color:#b8c6dc}
-.risk-badge.low{background:#123d35;color:#75e3bf}
-.risk-badge.medium{background:#49391d;color:#f2cb79}
-.risk-badge.high{background:#4a252c;color:#ff9ca8}
-.risk-title{font-size:13px;font-weight:750;margin:10px 0 5px;color:#edf2ff}
-.risk-detail{font-size:10px;line-height:1.55;color:#8d9bb5;margin:0}
-
-.risk-detail{white-space:pre-line}
-
-.risk-stats{font-size:10px;line-height:1.5;color:#9aabc6;margin:7px 0 0}
