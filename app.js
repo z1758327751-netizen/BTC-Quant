@@ -243,6 +243,59 @@ let tenMinuteLoading=false;
 let tenMinuteForecastHistory=[];
 try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistory")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-100);}catch(e){tenMinuteForecastHistory=[];}
 function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistory",JSON.stringify(tenMinuteForecastHistory.slice(-100)));}catch(e){}}
+function renderSettlementRisk(){
+  const panel=$("settlementRisk"),badge=$("settlementRiskBadge"),title=$("settlementRiskTitle"),detail=$("settlementRiskDetail");
+  if(!panel||!badge||!title||!detail)return;
+  const now=Date.now();
+  const pending=tenMinuteForecastHistory.filter(x=>!x.outcome&&(x.side==="long"||x.side==="short")&&Number.isFinite(Number(x.targetTime))).sort((a,b)=>Number(a.targetTime)-Number(b.targetTime));
+  if(!pending.length){
+    badge.textContent="暂无待结算方向";badge.className="risk-badge neutral";
+    title.textContent="等待下一条看涨/看跌预测";
+    detail.textContent="监控仅覆盖预测到期前最后60秒；观望记录不纳入风险监控。";
+    return;
+  }
+  const item=pending[0],remaining=Number(item.targetTime)-now,seconds=Math.max(0,Math.ceil(remaining/1000));
+  if(remaining>60000){
+    badge.textContent="等待进入监控窗口";badge.className="risk-badge neutral";
+    title.textContent="最近一条方向预测将在 "+Math.floor(seconds/60)+"分"+(seconds%60)+"秒 后进入最后60秒监控";
+    detail.textContent=(item.side==="long"?"偏涨":"偏跌")+" · 参考价 $"+fmt(item.entryPrice)+" · 目标结算 "+new Date(item.targetTime).toLocaleTimeString("zh-CN");
+    return;
+  }
+  if(remaining<=0){
+    badge.textContent="等待正式结算";badge.className="risk-badge neutral";
+    title.textContent="预测已到期，正在等待目标分钟K线收盘核验";
+    detail.textContent="不会使用实时瞬时价提前判定；正式结果仍以币安指定分钟K线收盘价为准。";
+    return;
+  }
+  const stage=seconds<=10?"最后10秒重点监控":seconds<=30?"最后30秒预警":"最后60秒监控";
+  const entry=Number(item.entryPrice),price=Number(lastPrice),side=item.side;
+  if(!Number.isFinite(price)||price<=0||!Number.isFinite(entry)||entry<=0){
+    badge.textContent="行情数据暂缺";badge.className="risk-badge neutral";
+    title.textContent=stage+" · 等待实时价格";
+    detail.textContent="无法取得有效Binance实时价，暂不评估风险等级。";
+    return;
+  }
+  const adverse=side==="long"?Math.max(0,(entry-price)/entry*100):Math.max(0,(price-entry)/entry*100);
+  const tape=riskPriceTape.filter(x=>x.time>=now-10000);
+  const prior=tape.length?tape[0].price:price;
+  const fastAdverse=side==="long"?Math.max(0,(prior-price)/prior*100):Math.max(0,(price-prior)/prior*100);
+  const atr=Math.max(0,Number(item.atrPct)||0.1);
+  const medium=Math.max(0.015,atr*0.10),high=Math.max(0.035,atr*0.25);
+  let level="低",cls="low";
+  if(adverse>=high||fastAdverse>=high*0.65){level="高";cls="high";}
+  else if(adverse>=medium||fastAdverse>=medium*0.65){level="中";cls="medium";}
+  badge.textContent=level+"风险";badge.className="risk-badge "+cls;
+  title.textContent=stage+" · "+(side==="long"?"偏涨预测":"偏跌预测")+" · 剩余 "+seconds+"秒";
+  detail.textContent="实时价 $"+fmt(price)+" · 相对预测参考价反向波动 "+adverse.toFixed(3)+"% · 近10秒反向波动 "+fastAdverse.toFixed(3)+"%。风险分级为行情预警阈值，不代表结算概率。";
+}
+const riskPriceTape=[];
+function tickSettlementRisk(){
+  if(Number.isFinite(lastPrice)&&lastPrice>0){
+    riskPriceTape.push({time:Date.now(),price:lastPrice});
+    while(riskPriceTape.length&&riskPriceTape[0].time<Date.now()-20000)riskPriceTape.shift();
+  }
+  renderSettlementRisk();
+}
 let historyPage=0;
 function renderTenMinuteHistory(){
   const el=$("tenMinHistory");if(!el)return;
@@ -299,6 +352,7 @@ function settleTenMinuteForecasts(bars){
   }
   if(changed)saveTenMinuteHistory();
   renderTenMinuteHistory();
+  renderSettlementRisk();
 }
 function recordTenMinuteForecast(item){
   if(tenMinuteForecastHistory.some(x=>x.barTime===item.barTime))return;
@@ -372,7 +426,7 @@ async function loadTenMinuteForecast(){
     if(strongLong){side="long";label="积极观察：偏涨";headline="短线指标偏多（激进观察模式，未经回测）";}
     else if(strongShort){side="short";label="积极观察：偏跌";headline="短线指标偏空（激进观察模式，未经回测）";}
     const signalTime=last.time+60000;
-    recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side,score,createdAt:Date.now(),outcome:null,correct:null});
+    recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side,score,atrPct,createdAt:Date.now(),outcome:null,correct:null});
     tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
     badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");
     title.textContent=headline;
@@ -429,6 +483,8 @@ loadTicker(); connectBinanceTickerStream(); loadCandles(); loadTenMinuteForecast
 setInterval(loadTicker,30000); // REST backup; live price comes from Binance WebSocket
 setInterval(loadCandles,60000);
 setInterval(loadTenMinuteForecast,15000);
+setInterval(tickSettlementRisk,1000);
+tickSettlementRisk();
 setInterval(()=>{if(chartLastMessageAt&&Date.now()-chartLastMessageAt>20000){setBinanceChartStatus("数据可能过期，正在重连");if(chartInterval)loadBinanceChart(chartInterval);}},10000);
 
 
