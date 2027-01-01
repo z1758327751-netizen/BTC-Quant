@@ -321,12 +321,35 @@ function renderSettlementRisk(){
   if((adverse5!==null&&adverse5>=high*0.60)||(adverse10!==null&&adverse10>=high)||(basisPct!==null&&basisPct>=0.08)){level="高";cls="high";}
   else if((adverse5!==null&&adverse5>=medium*0.55)||(adverse10!==null&&adverse10>=medium)||(basisPct!==null&&basisPct>=0.04)){level="中";cls="medium";}
   badge.textContent=level+"风险";badge.className="risk-badge "+cls;
+  if(level!=="低"){
+    const key=String(item.barTime||item.signalTime)+":"+level;
+    if(!eventAnomalyLog.some(x=>x.key===key)){
+      eventAnomalyLog.push({key,time:now,forecastTime:Number(item.signalTime),seconds,side,level,indexPrice:price,spotPrice:spot,adverse5,adverse10,basisPct});
+      eventAnomalyLog=eventAnomalyLog.slice(-100);saveEventAnomalyLog();
+    }
+  }
+  renderEventAnomalyStats();
   title.textContent=stage+" · "+(side==="long"?"偏涨观察":"偏跌观察")+" · 剩余 "+seconds+"秒";
   const f=x=>x===null?"样本不足":x.toFixed(3)+"%";
   detail.textContent="币安指数 $"+fmt(price)+" · 信号参考指数 $"+fmt(entry)+" · 参考价反向幅度 "+adverse.toFixed(3)+"%\n近5秒反向 "+f(adverse5)+" · 近10秒反向 "+f(adverse10)+"\n现货/指数偏离 "+f(basisPct)+" · 指数更新 "+Math.max(0,Math.round(age/1000))+"秒前。阈值仅作异常波动预警，不代表点杀概率或实际合约结算。";
 }
 const eventIndexTape=[];
 let lastTapeIndexTimestamp=0;
+let eventAnomalyLog=[];
+try{
+  eventAnomalyLog=JSON.parse(localStorage.getItem("btcQuantAnomalyLog")||"[]");
+  if(!Array.isArray(eventAnomalyLog))eventAnomalyLog=[];
+  eventAnomalyLog=eventAnomalyLog.slice(-100);
+}catch(e){eventAnomalyLog=[];}
+function saveEventAnomalyLog(){
+  try{localStorage.setItem("btcQuantAnomalyLog",JSON.stringify(eventAnomalyLog.slice(-100)));}catch(e){}
+}
+function renderEventAnomalyStats(){
+  const el=$("settlementRiskStats");if(!el)return;
+  const now=Date.now(),recent=eventAnomalyLog.filter(x=>now-Number(x.time)<=86400000);
+  const high=recent.filter(x=>x.level==="高").length,medium=recent.filter(x=>x.level==="中").length;
+  el.textContent="本机近24小时异常样本："+recent.length+"条（高风险 "+high+" / 中风险 "+medium+"），最多保存100条；仅在页面运行时采样。";
+}
 function tickSettlementRisk(){
   if(Number.isFinite(eventIndexPrice)&&eventIndexPrice>0&&eventIndexUpdatedAt>lastTapeIndexTimestamp){
     eventIndexTape.push({time:eventIndexUpdatedAt,price:eventIndexPrice});
@@ -334,6 +357,7 @@ function tickSettlementRisk(){
     while(eventIndexTape.length&&eventIndexTape[0].time<Date.now()-120000)eventIndexTape.shift();
   }
   renderSettlementRisk();
+  renderEventAnomalyStats();
 }
 let historyPage=0;
 function renderTenMinuteHistory(){
