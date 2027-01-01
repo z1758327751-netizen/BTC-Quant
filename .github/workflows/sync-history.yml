@@ -36,6 +36,7 @@ jobs:
                     "close_time", "quote_volume", "trades",
                     "taker_buy_base", "taker_buy_quote", "ignore"]
           rows_by_time = {}
+          monthly_sources = {}
           
           def download_monthly_archive(month):
               filename = f"{symbol}-1m-{month}.zip"
@@ -160,7 +161,7 @@ jobs:
               actual_rows = sum(1 for row in month_rows if int(month_start.timestamp() * 1000) <= int(row[0]) < int(month_end.timestamp() * 1000))
               if actual_rows != expected_rows:
                   raise RuntimeError(f"{month}: got {actual_rows} candles; expected {expected_rows}. Refusing to publish incomplete month.")
-              print(f"{month}: {actual_rows} rows ({source})", flush=True)
+              monthly_sources[month] = {"exchange": "OKX" if source.startswith("OKX") else "Binance", "source": source, "rows": actual_rows}\n              print(f"{month}: {actual_rows} rows ({source})", flush=True)
           
           ordered = [rows_by_time[t] for t in sorted(rows_by_time)]
           expected_total = sum(int((month_bounds(m)[1] - month_bounds(m)[0]).total_seconds() // 60) for m in months)
@@ -172,7 +173,7 @@ jobs:
           with open(out_path, "wb") as raw_out:
               with gzip.GzipFile(fileobj=raw_out, mode="wb", mtime=0, compresslevel=9) as gz:
                   text_out = io.TextIOWrapper(gz, encoding="utf-8", newline="")
-                  writer = csv.writer(text_out, lineterminator="\\n")
+                  writer = csv.writer(text_out, lineterm="\n")
                   writer.writerow(header)
                   writer.writerows(ordered)
                   text_out.flush()
@@ -181,14 +182,14 @@ jobs:
           first_ms, last_ms = int(ordered[0][0]), int(ordered[-1][0])
           manifest = {
               "symbol": symbol, "interval": "1m", "source": "Binance public archives/API; OKX public BTC-USDT history used only when Binance is unavailable",
-              "months": months, "rows": len(ordered),
+              "months": months, "rows": len(ordered), "monthly_sources": monthly_sources,
               "first_open_time_utc": datetime.fromtimestamp(first_ms / 1000, timezone.utc).isoformat(),
               "last_open_time_utc": datetime.fromtimestamp(last_ms / 1000, timezone.utc).isoformat(),
               "file": out_path, "format": "gzip-compressed CSV"
           }
           with open("data/BTCUSDT-1m-2026-07_to_2026-12.json", "w", encoding="utf-8") as f:
               json.dump(manifest, f, ensure_ascii=False, indent=2)
-              f.write("\\n")
+              f.write("\n")
           print(json.dumps(manifest, ensure_ascii=False, indent=2), flush=True)
           PY
 
