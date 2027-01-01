@@ -126,37 +126,55 @@ function aggregateThreeMinute(rows){
   }
   return [...groups.values()].sort((a,b)=>a.time-b.time).slice(-60);
 }
+async function fetchBinanceKlineHistory(sourceInterval,targetCount,timeoutMs=12000){
+  const stepMs=(sourceInterval==="1m"?60:sourceInterval==="3m"?180:sourceInterval==="5m"?300:60)*1000;
+  const urls=[
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval,
+    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval
+  ];
+  const startAt=Math.floor(Date.now()/stepMs)*stepMs-targetCount*stepMs;
+  let all=[],cursor=startAt,lastError="接口请求失败";
+  while(all.length<targetCount){
+    const pageUrl=urls[0]+"&startTime="+cursor+"&limit=1000";
+    let page=null;
+    for(const base of urls){
+      try{
+        const data=await fetchJson(base+"&startTime="+cursor+"&limit=1000",timeoutMs);
+        if(!Array.isArray(data)||!data.length)throw new Error("历史K线为空");
+        page=data;break;
+      }catch(e){lastError=e.message||lastError;}
+    }
+    if(!page)throw new Error("Binance历史数据分页失败："+lastError);
+    all.push(...page);
+    const lastOpen=Number(page[page.length-1][0]);
+    if(!Number.isFinite(lastOpen)||lastOpen<cursor)throw new Error("Binance历史K线分页时间异常");
+    cursor=lastOpen+stepMs;
+    if(page.length<1000)break;
+  }
+  const unique=new Map();
+  for(const row of all)unique.set(Number(row[0]),row);
+  return [...unique.values()].sort((a,b)=>Number(a[0])-Number(b[0])).slice(-targetCount);
+}
 async function getBinanceCandles(requestedInterval){
   const selectedInterval=requestedInterval||interval;
   const sourceInterval=selectedInterval==="10m"?"1m":selectedInterval;
   const intervalMinutes=selectedInterval==="10m"?10:selectedInterval==="5m"?5:selectedInterval==="3m"?3:1;
-  const lookbackHours=selectedInterval==="10m"?12:selectedInterval==="5m"?8:4;
-  const targetCount=lookbackHours*60/intervalMinutes;
+  const lookbackHours=selectedInterval==="10m"?12:selectedInterval==="5m"?8:selectedInterval==="1m"?168:4;
+  const targetCount=selectedInterval==="1m"?10080:lookbackHours*60/intervalMinutes;
   const sourceStep=sourceInterval==="1m"?60:sourceInterval==="3m"?180:sourceInterval==="5m"?300:60;
-  const urls=[
-    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=1000",
-    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=1000"
-  ];
-  let rows=null, errors=[];
-  for(const url of urls){
-    try{
-      const data=await fetchJson(url,10000);
-      if(!Array.isArray(data)||data.length<targetCount)throw new Error("最近"+lookbackHours+"小时K线数据不足");
-      rows=data;break;
-    }catch(e){errors.push(url.includes("data-api")?"公共备用节点："+(e.message||"失败"):"主节点："+(e.message||"失败"));}
-  }
-  if(!rows)throw new Error(errors.join("；")||"Binance 主备K线接口均不可用");
+  const rows=await fetchBinanceKlineHistory(sourceInterval,targetCount);
+  if(!Array.isArray(rows)||rows.length<targetCount)throw new Error("最近"+(selectedInterval==="1m"?"7天":lookbackHours+"小时")+"K线数据不足");
   const normalized=rows.map(x=>({time:Number(x[0])/1000,open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}))
     .filter(x=>[x.time,x.open,x.high,x.low,x.close].every(Number.isFinite));
   const sourceMs=sourceStep*1000;
   const closed=normalized.filter(x=>x.time*1000+sourceMs<=Date.now()).sort((a,b)=>a.time-b.time);
   let complete=selectedInterval==="10m"?aggregateOHLC(closed,10).filter(x=>x.time*1000+600000<=Date.now()):closed;
   complete=complete.slice(-targetCount);
-  if(complete.length!==targetCount)throw new Error("最近"+lookbackHours+"小时已收盘K线不足"+targetCount+"根，暂不分析");
+  if(complete.length!==targetCount)throw new Error("最近"+(selectedInterval==="1m"?"7天":lookbackHours+"小时")+"已收盘K线不足"+targetCount+"根，暂不分析");
   const expectedStep=intervalMinutes*60;
   for(let i=1;i<complete.length;i++){
     if(complete[i].time-complete[i-1].time!==expectedStep){
-      throw new Error("最近"+lookbackHours+"小时K线存在时间缺口，已暂停本周期分析");
+      throw new Error("最近"+(selectedInterval==="1m"?"7天":lookbackHours+"小时")+"K线存在时间缺口，已暂停本周期分析");
     }
   }
   return complete;
@@ -395,7 +413,7 @@ $("paperClose").addEventListener("click",closePaper);
 restorePaperState();
 loadTicker(); connectBinanceTickerStream(); loadCandles(); loadTenMinuteForecast();
 setInterval(loadTicker,30000); // REST backup; live price comes from Binance WebSocket
-setInterval(loadCandles,15000);
+setInterval(loadCandles,60000);
 setInterval(loadTenMinuteForecast,15000);
 setInterval(()=>{if(chartLastMessageAt&&Date.now()-chartLastMessageAt>20000){setBinanceChartStatus("数据可能过期，正在重连");if(chartInterval)loadBinanceChart(chartInterval);}},10000);
 
