@@ -18,8 +18,8 @@ function showConnection(provider){ $("connection").textContent = "行情已更�
 
 async function loadTicker(){
   const urls=[
-    "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
-    "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT"
+    "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT",
+    "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT"
   ];
   let errors=[];
   for(const url of urls){
@@ -45,9 +45,9 @@ let binanceTickerSocket=null, binanceTickerReconnect=null;
 function connectBinanceTickerStream(){
   if(binanceTickerSocket && (binanceTickerSocket.readyState===WebSocket.OPEN || binanceTickerSocket.readyState===WebSocket.CONNECTING))return;
   const endpoints=[
-    "wss://stream.binance.com:9443/ws/btcusdt@miniTicker",
+    "wss://data-stream.binance.vision/ws/btcusdt@miniTicker",
     "wss://stream.binance.com:443/ws/btcusdt@miniTicker",
-    "wss://data-stream.binance.vision/ws/btcusdt@miniTicker"
+    "wss://stream.binance.com:9443/ws/btcusdt@miniTicker"
   ];
   let index=0;
   function connect(){
@@ -110,8 +110,8 @@ function aggregateThreeMinute(rows){
 async function getBinanceCandles(){
   const sourceInterval=interval==="10m"?"1m":interval;
   const urls=[
-    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
-    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600"
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
+    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600"
   ];
   let rows=null, errors=[];
   for(const url of urls){
@@ -167,13 +167,13 @@ async function loadTenMinuteForecast(){
   }
   const sources=[
     async()=>{
-      const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",7000);
-      if(!Array.isArray(rows)||rows.length<12)throw new Error("Binance数据不足");
+      const rows=await fetchJson("https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",7000);
+      if(!Array.isArray(rows)||rows.length<12)throw new Error("Binance公共数据节点数据不足");
       return rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
     },
     async()=>{
-      const rows=await fetchJson("https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",7000);
-      if(!Array.isArray(rows)||rows.length<12)throw new Error("Binance备用节点数据不足");
+      const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",7000);
+      if(!Array.isArray(rows)||rows.length<12)throw new Error("Binance主节点数据不足");
       return rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
     }
   ];
@@ -296,8 +296,8 @@ async function loadBinanceChart(nextInterval){
   setBinanceChartStatus("加载币安历史数据…");
   const sourceInterval=nextInterval==="10m"?"1m":nextInterval;
   const urls=[
-    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
-    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600"
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
+    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600"
   ];
   let rows=null, errors=[];
   for(const url of urls){
@@ -330,9 +330,9 @@ function connectBinanceKline(nextInterval){
   if(chartInterval!==nextInterval)return;
   const stream="btcusdt@kline_"+(nextInterval==="10m"?"1m":nextInterval);
   const endpoints=[
-    "wss://stream.binance.com:9443/ws/"+stream,
+    "wss://data-stream.binance.vision/ws/"+stream,
     "wss://stream.binance.com:443/ws/"+stream,
-    "wss://data-stream.binance.vision/ws/"+stream
+    "wss://stream.binance.com:9443/ws/"+stream
   ];
   const endpoint=endpoints[chartReconnectAttempt%endpoints.length];
   setBinanceChartStatus("连接币安实时行情…");
