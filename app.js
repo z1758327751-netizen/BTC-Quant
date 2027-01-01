@@ -130,7 +130,8 @@ async function getBinanceCandles(requestedInterval){
   const selectedInterval=requestedInterval||interval;
   const sourceInterval=selectedInterval==="10m"?"1m":selectedInterval;
   const intervalMinutes=selectedInterval==="10m"?10:selectedInterval==="5m"?5:selectedInterval==="3m"?3:1;
-  const targetCount=240/intervalMinutes;
+  const lookbackHours=selectedInterval==="10m"?12:selectedInterval==="5m"?8:4;
+  const targetCount=lookbackHours*60/intervalMinutes;
   const sourceStep=sourceInterval==="1m"?60:sourceInterval==="3m"?180:sourceInterval==="5m"?300:60;
   const urls=[
     "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
@@ -140,7 +141,7 @@ async function getBinanceCandles(requestedInterval){
   for(const url of urls){
     try{
       const data=await fetchJson(url,10000);
-      if(!Array.isArray(data)||data.length<targetCount)throw new Error("最近4小时K线数据不足");
+      if(!Array.isArray(data)||data.length<targetCount)throw new Error("最近"+lookbackHours+"小时K线数据不足");
       rows=data;break;
     }catch(e){errors.push(url.includes("data-api")?"公共备用节点："+(e.message||"失败"):"主节点："+(e.message||"失败"));}
   }
@@ -151,11 +152,11 @@ async function getBinanceCandles(requestedInterval){
   const closed=normalized.filter(x=>x.time*1000+sourceMs<=Date.now()).sort((a,b)=>a.time-b.time);
   let complete=selectedInterval==="10m"?aggregateOHLC(closed,10).filter(x=>x.time*1000+600000<=Date.now()):closed;
   complete=complete.slice(-targetCount);
-  if(complete.length!==targetCount)throw new Error("最近4小时已收盘K线不足"+targetCount+"根，暂不分析");
+  if(complete.length!==targetCount)throw new Error("最近"+lookbackHours+"小时已收盘K线不足"+targetCount+"根，暂不分析");
   const expectedStep=intervalMinutes*60;
   for(let i=1;i<complete.length;i++){
     if(complete[i].time-complete[i-1].time!==expectedStep){
-      throw new Error("最近4小时K线存在时间缺口，已暂停本周期分析");
+      throw new Error("最近"+lookbackHours+"小时K线存在时间缺口，已暂停本周期分析");
     }
   }
   return complete;
