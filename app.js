@@ -555,3 +555,22 @@ function scheduleBinanceReconnect(nextInterval){
   binanceReconnectTimer=setTimeout(()=>connectBinanceKline(nextInterval),Math.min(30000,2000*chartReconnectAttempt));
 }
 initBinanceChart();
+
+// Keep installed Home Screen and Safari sessions fresh when iOS resumes the page.
+let lastForegroundRefresh = 0;
+async function refreshAfterResume() {
+  if (document.visibilityState === "hidden") return;
+  const now = Date.now();
+  if (now - lastForegroundRefresh < 5000) return;
+  lastForegroundRefresh = now;
+  loadTicker();
+  loadCandles();
+  loadTenMinuteForecast();
+  if (typeof connectBinanceTickerStream === "function") connectBinanceTickerStream();
+  if (typeof chartInterval !== "undefined" && chartInterval && typeof loadBinanceChart === "function") loadBinanceChart(chartInterval);
+}
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "visible") refreshAfterResume();
+});
+window.addEventListener("pageshow", refreshAfterResume);
+window.addEventListener("online", refreshAfterResume);
