@@ -155,7 +155,7 @@ async function loadTenMinuteForecast(){
 
 document.querySelectorAll(".tab").forEach(b=>b.addEventListener("click",()=>{
   document.querySelectorAll(".tab").forEach(x=>x.classList.remove("active"));
-  b.classList.add("active"); interval=b.dataset.interval; loadCandles();
+  b.classList.add("active"); interval=b.dataset.interval; loadCandles(); loadBinanceChart(interval);
 }));
 function openPaper(side){
   if(!lastPrice){$("paperNote").textContent="当前没有可用行情，暂不能模拟开仓。";return}
@@ -170,3 +170,116 @@ loadTicker(); loadCandles(); loadTenMinuteForecast();
 setInterval(loadTicker,15000);
 setInterval(loadCandles,60000);
 setInterval(loadTenMinuteForecast,60000);
+
+
+// Binance live candlestick chart: REST history + WebSocket live kline updates.
+let binanceChart=null, binanceCandleSeries=null, binanceSocket=null, binanceReconnectTimer=null;
+let chartInterval=null, chartLastCandleTime=null, chartReconnectAttempt=0;
+const chartStatus=$("binanceChartStatus"), chartMeta=$("chartMeta"), chartPrice=$("chartPrice");
+function setBinanceChartStatus(message, connected=false){
+  if(!chartStatus)return;
+  chartStatus.textContent=message;
+  chartStatus.className="chart-status"+(connected?" live":"");
+}
+function initBinanceChart(){
+  const el=$("binanceChart");
+  if(!el || !window.LightweightCharts){setBinanceChartStatus("图表组件加载失败");return;}
+  binanceChart=LightweightCharts.createChart(el,{
+    width:el.clientWidth, height:300,
+    layout:{background:{type:"solid",color:"#101827"},textColor:"#9aabc6"},
+    grid:{vertLines:{color:"#1c2a40"},horzLines:{color:"#1c2a40"}},
+    rightPriceScale:{borderColor:"#2a3b58"},
+    timeScale:{borderColor:"#2a3b58",timeVisible:true,secondsVisible:false},
+    crosshair:{mode:LightweightCharts.CrosshairMode.Normal}
+  });
+  binanceCandleSeries=binanceChart.addSeries(LightweightCharts.CandlestickSeries,{
+    upColor:"#20b58a",downColor:"#e45b68",borderUpColor:"#20b58a",borderDownColor:"#e45b68",
+    wickUpColor:"#20b58a",wickDownColor:"#e45b68"
+  });
+  if(window.ResizeObserver){
+    new ResizeObserver(entries=>{if(entries[0]&&binanceChart)binanceChart.applyOptions({width:entries[0].contentRect.width});}).observe(el);
+  }else{
+    window.addEventListener("resize",()=>{if(binanceChart)binanceChart.applyOptions({width:el.clientWidth});});
+  }
+  loadBinanceChart(interval);
+}
+async function loadBinanceChart(nextInterval){
+  if(!binanceCandleSeries)return;
+  chartInterval=nextInterval;
+  if(binanceSocket){try{binanceSocket.close();}catch(e){} binanceSocket=null;}
+  if(binanceReconnectTimer){clearTimeout(binanceReconnectTimer);binanceReconnectTimer=null;}
+  chartLastCandleTime=null;
+  setBinanceChartStatus("加载币安历史数据…");
+  const urls=[
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+nextInterval+"&limit=300",
+    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+nextInterval+"&limit=300"
+  ];
+  let rows=null, errors=[];
+  for(const url of urls){
+    try{
+      const data=await fetchJson(url,12000);
+      if(!Array.isArray(data)||!data.length)throw new Error("历史K线为空");
+      rows=data;break;
+    }catch(e){errors.push(e.message||"请求失败");}
+  }
+  if(chartInterval!==nextInterval)return;
+  if(rows){
+    const candles=rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}))
+      .filter(x=>Number.isFinite(x.time)&&[x.open,x.high,x.low,x.close].every(Number.isFinite));
+    binanceCandleSeries.setData(candles);
+    if(candles.length){
+      chartLastCandleTime=candles[candles.length-1].time;
+      chartPrice.textContent="$"+fmt(candles[candles.length-1].close);
+      chartMeta.textContent="历史数据 "+candles.length+" 根 · "+nextInterval+" · 等待实时推送";
+      binanceChart.timeScale().fitContent();
+    }
+  }else{
+    chartMeta.textContent="历史数据暂不可用："+errors.join(" / ");
+  }
+  connectBinanceKline(nextInterval);
+}
+function connectBinanceKline(nextInterval){
+  if(chartInterval!==nextInterval)return;
+  const stream="btcusdt@kline_"+nextInterval;
+  const endpoints=[
+    "wss://stream.binance.com:9443/ws/"+stream,
+    "wss://stream.binance.com:443/ws/"+stream,
+    "wss://data-stream.binance.vision/ws/"+stream
+  ];
+  const endpoint=endpoints[chartReconnectAttempt%endpoints.length];
+  setBinanceChartStatus("连接币安实时行情…");
+  let socket;
+  try{socket=new WebSocket(endpoint);binanceSocket=socket;}
+  catch(e){scheduleBinanceReconnect(nextInterval);return;}
+  socket.onopen=()=>{
+    if(binanceSocket!==socket)return;
+    chartReconnectAttempt=0;
+    setBinanceChartStatus("币安实时已连接",true);
+    chartMeta.textContent="Binance WebSocket · "+nextInterval+" · 实时更新";
+  };
+  socket.onmessage=(event)=>{
+    if(binanceSocket!==socket)return;
+    try{
+      const message=JSON.parse(event.data), k=message.k;
+      if(!k)return;
+      const candle={time:Math.floor(Number(k.t)/1000),open:Number(k.o),high:Number(k.h),low:Number(k.l),close:Number(k.c)};
+      if(![candle.time,candle.open,candle.high,candle.low,candle.close].every(Number.isFinite))return;
+      binanceCandleSeries.update(candle);
+      chartLastCandleTime=candle.time;
+      chartPrice.textContent="$"+fmt(candle.close);
+      chartMeta.textContent="Binance 实时推送 · "+nextInterval+" · "+(k.x?"本根已收盘":"当前K线形成中")+" · "+new Date().toLocaleTimeString("zh-CN");
+    }catch(e){}
+  };
+  socket.onerror=()=>{setBinanceChartStatus("币安连接异常，尝试重连");};
+  socket.onclose=()=>{
+    if(binanceSocket===socket){binanceSocket=null;scheduleBinanceReconnect(nextInterval);}
+  };
+}
+function scheduleBinanceReconnect(nextInterval){
+  if(chartInterval!==nextInterval)return;
+  setBinanceChartStatus("实时连接中断，自动重连…");
+  if(binanceReconnectTimer)clearTimeout(binanceReconnectTimer);
+  chartReconnectAttempt++;
+  binanceReconnectTimer=setTimeout(()=>connectBinanceKline(nextInterval),Math.min(30000,2000*chartReconnectAttempt));
+}
+initBinanceChart();
