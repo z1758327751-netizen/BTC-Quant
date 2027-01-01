@@ -161,7 +161,8 @@ jobs:
               actual_rows = sum(1 for row in month_rows if int(month_start.timestamp() * 1000) <= int(row[0]) < int(month_end.timestamp() * 1000))
               if actual_rows != expected_rows:
                   raise RuntimeError(f"{month}: got {actual_rows} candles; expected {expected_rows}. Refusing to publish incomplete month.")
-              monthly_sources[month] = {"exchange": "OKX" if source.startswith("OKX") else "Binance", "source": source, "rows": actual_rows}\n              print(f"{month}: {actual_rows} rows ({source})", flush=True)
+              monthly_sources[month] = {"exchange": "OKX" if source.startswith("OKX") else "Binance", "source": source, "rows": actual_rows}
+              print(f"{month}: {actual_rows} rows ({source})", flush=True)
           
           ordered = [rows_by_time[t] for t in sorted(rows_by_time)]
           expected_total = sum(int((month_bounds(m)[1] - month_bounds(m)[0]).total_seconds() // 60) for m in months)
