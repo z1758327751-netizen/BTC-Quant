@@ -16,3 +16,5 @@
 .chart-status.live{color:#75e3bf;background:#123d35}
 .chart-box{width:100%;height:300px;min-height:260px}
 .chart-foot{font-size:10px;color:#74849e;padding:9px 4px 0;line-height:1.5}
+
+.indicator-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:14px}.indicator-item{display:flex;justify-content:space-between;gap:8px;background:#0c1423;border:1px solid #24334d;border-radius:10px;padding:10px;font-size:11px;color:#8d9bb5}.indicator-item b{color:#e8efff;text-align:right;font-size:11px}
