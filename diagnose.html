@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BTC-Quant 连接诊断</title>
+<style>body{font:16px -apple-system,BlinkMacSystemFont,sans-serif;background:#0b1020;color:#eef;padding:22px}h1{font-size:22px}.item{background:#182238;padding:14px;border-radius:12px;margin:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}.ok{color:#75e3bf}.bad{color:#ff9ca8}button{padding:12px 18px;border:0;border-radius:9px;font-size:16px}</style>
+<h1>BTC-Quant 行情连接诊断</h1><p>此页面会在当前 Safari 页面内执行 fetch，能区分“浏览器能打开链接”和“网页脚本能读取接口数据”。</p>
+<div id="ticker" class="item">正在测试 Kraken 价格接口…</div>
+<div id="ohlc" class="item">正在测试 Kraken K线接口…</div>
+<button onclick="run()">重新测试</button>
+<script>
+async function test(id,url){const el=document.getElementById(id);el.textContent="测试中…";try{const res=await fetch(url,{cache:"no-store"});el.textContent="HTTP "+res.status+" "+res.statusText+"\\n"+(await res.text()).slice(0,700);el.className="item "+(res.ok?"ok":"bad");}catch(e){el.textContent="失败类型："+e.name+"\\n错误信息："+e.message+"\\n这表示 Safari 页面内的 fetch 请求失败（可能是跨域/CORS、网络拦截或连接中断）。";el.className="item bad";}}
+function run(){test("ticker","https://api.kraken.com/0/public/Ticker?pair=XBTUSD");test("ohlc","https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1");}run();
+</script></html>
