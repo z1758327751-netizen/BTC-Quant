@@ -1,0 +1,10 @@
+{
+  "name": "BTC-Quant 比特币量化观察",
+  "short_name": "BTC-Quant",
+  "lang": "zh-CN",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0b1020",
+  "theme_color": "#0b1020"
+}
