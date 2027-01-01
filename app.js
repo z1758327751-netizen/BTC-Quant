@@ -365,22 +365,18 @@ async function loadTenMinuteForecast(){
     const score=trend+macdVote+rsiVote+volumeVote+vwapVote+bbVote+momentumVote;
     const positiveVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v>0).length;
     const negativeVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v<0).length;
-    // Keep the user's requested +/-4 score threshold, but remove the extra
-    // three-vote gate which made signals unnecessarily rare.
-    const strongLong=score>=4&&rsi<80&&atrPct<2.0;
-    const strongShort=score<=-4&&rsi>20&&atrPct<2.0;
-    let side="wait",label="观望",headline="综合评分未达到±4，暂时观望";
-    if(strongLong){side="long";label="积极观察：偏涨";headline="综合评分达到+4，短线指标偏多（激进观察，未经回测）";}
-    else if(strongShort){side="short";label="积极观察：偏跌";headline="综合评分达到-4，短线指标偏空（激进观察，未经回测）";}
-    else if(score>=4&&rsi>=80){headline="评分达到看涨门槛，但RSI过热，暂时观望";}
-    else if(score<=-4&&rsi<=20){headline="评分达到看跌门槛，但RSI过低，暂时观望";}
-    else if(Math.abs(score)>=4&&atrPct>=2.0){headline="评分达到方向门槛，但波动过大，暂时观望";}
+    // Aggressive observation mode: lower threshold, while retaining agreement and volatility filters.
+    const strongLong=score>=4&&positiveVotes>=3&&rsi<80&&atrPct<2.0;
+    const strongShort=score<=-4&&negativeVotes>=3&&rsi>20&&atrPct<2.0;
+    let side="wait",label="观望",headline="多空指标分歧，暂时观望";
+    if(strongLong){side="long";label="积极观察：偏涨";headline="短线指标偏多（激进观察模式，未经回测）";}
+    else if(strongShort){side="short";label="积极观察：偏跌";headline="短线指标偏空（激进观察模式，未经回测）";}
     const signalTime=last.time+60000;
     recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side,score,atrPct,createdAt:Date.now(),outcome:null,correct:null});
     tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
     badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");
     title.textContent=headline;
-    reason="综合评分 "+(score>0?"+":"")+score+"/9（方向门槛：±4）；偏多指标 "+positiveVotes+"/7，偏空指标 "+negativeVotes+"/7。EMA趋势 "+trend+"，MACD "+macdVote+"，RSI "+rsi.toFixed(1)+"，量能 "+volRatio.toFixed(2)+"倍，VWAP "+(vwapVote>0?"上方":vwapVote<0?"下方":"附近")+"。ATR波动 "+atrPct.toFixed(3)+"%。"+(side==="wait"?(score>=4&&rsi>=80?"未触发：RSI≥80；":score<=-4&&rsi<=20?"未触发：RSI≤20；":Math.abs(score)>=4&&atrPct>=2.0?"未触发：ATR≥2.0%；":"未触发：综合评分绝对值不足4；"):"已触发方向观察条件。")+"方向观察不代表胜率保证。";
+    reason="激进观察模式：综合评分 "+score+"/9；偏多指标 "+positiveVotes+"/7，偏空指标 "+negativeVotes+"/7。EMA趋势 "+trend+"，MACD "+macdVote+"，RSI "+rsi.toFixed(1)+"，量能 "+volRatio.toFixed(2)+"倍，VWAP "+(vwapVote>0?"上方":vwapVote<0?"下方":"附近")+"。ATR波动 "+atrPct.toFixed(3)+"%；极端波动或指标分歧时仍观望。";
     if(details){
       const rowsHtml=[
         ["EMA 9/21/50",trend>0?"多头排列":trend<0?"空头排列":"未形成趋势"],
