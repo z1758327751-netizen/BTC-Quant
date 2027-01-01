@@ -367,7 +367,7 @@ setInterval(()=>{if(chartLastMessageAt&&Date.now()-chartLastMessageAt>20000){set
 
 // Binance live candlestick chart: REST history + WebSocket live kline updates.
 let binanceChart=null, binanceCandleSeries=null, binanceSocket=null, binanceReconnectTimer=null;
-let chartInterval=null, chartLastCandleTime=null, chartReconnectAttempt=0, chartMarkersApi=null, tenMinuteMarkerSide="wait", chartLoadVersion=0, chartLastMessageAt=0;
+let chartInterval=null, chartLastCandleTime=null, chartFirstCandleTime=null, chartReconnectAttempt=0, chartMarkersApi=null, tenMinuteMarkerSide="wait", chartLoadVersion=0, chartLastMessageAt=0;
 const chartStatus=$("binanceChartStatus"), chartMeta=$("chartMeta"), chartPrice=$("chartPrice");
 function renderTenMinuteSignalMarker(){
   if(!binanceCandleSeries||!window.LightweightCharts)return;
@@ -381,7 +381,7 @@ function renderTenMinuteSignalMarker(){
     if(!grouped.has(bucket))grouped.set(bucket,{long:0,short:0});
     grouped.get(bucket)[item.side]++;
   }
-  const markers=[...grouped.entries()].map(([time,count])=>{
+  const markers=[...grouped.entries()].filter(([time])=>chartFirstCandleTime!==null&&time>=chartFirstCandleTime&&time<=chartLastCandleTime).map(([time,count])=>{
     const net=count.long-count.short,isLong=net>=0;
     return {time,position:isLong?"belowBar":"aboveBar",color:isLong?"#20d6a2":"#ff6476",shape:"circle",
       text:"10m "+(count.long?"↑"+count.long:"")+(count.short?" ↓"+count.short:""),size:1};
@@ -421,7 +421,7 @@ async function loadBinanceChart(nextInterval){
   const loadVersion=++chartLoadVersion;
   if(binanceSocket){try{binanceSocket.close();}catch(e){} binanceSocket=null;}
   if(binanceReconnectTimer){clearTimeout(binanceReconnectTimer);binanceReconnectTimer=null;}
-  chartLastCandleTime=null;
+  chartLastCandleTime=null;chartFirstCandleTime=null;
   setBinanceChartStatus("加载币安历史数据…");
   const sourceInterval=nextInterval==="10m"?"1m":nextInterval;
   const urls=[
@@ -444,6 +444,7 @@ async function loadBinanceChart(nextInterval){
     else chartCandles=chartCandles.slice(-300);
     binanceCandleSeries.setData(chartCandles);
     if(chartCandles.length){
+      chartFirstCandleTime=chartCandles[0].time;
       chartLastCandleTime=chartCandles[chartCandles.length-1].time;
       window.__btc10mCurrent=nextInterval==="10m"?{...chartCandles[chartCandles.length-1]}:null;
       chartPrice.textContent="$"+fmt(chartCandles[chartCandles.length-1].close);
