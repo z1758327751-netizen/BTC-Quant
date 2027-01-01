@@ -281,8 +281,8 @@ function settleTenMinuteForecasts(bars){
     const targetTime=Number(item.targetTime), signalTime=Number(item.signalTime);
     const entryPrice=Number(item.entryPrice);
     if(!Number.isFinite(targetTime)||!Number.isFinite(signalTime)||!Number.isFinite(entryPrice)||entryPrice<=0)continue;
-    // targetTime is minute-aligned: settle only against that exact 1m candle.
-    const targetBarTime=Math.floor(targetTime/60000)*60000;
+    // targetTime is the 10-minute expiry boundary; use the 1m candle that CLOSES at that boundary.
+    const targetBarTime=Math.ceil(targetTime/60000)*60000-60000;
     const target=bars.find(x=>Number(x.time)===targetBarTime&&Number(x.time)>=signalTime);
     if(target&&Number.isFinite(Number(target.close))&&Number(target.close)>0){
       const pct=(Number(target.close)/entryPrice-1)*100;
