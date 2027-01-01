@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="manifest.webmanifest">
   <title>BTC-Quant | 比特币量化观察</title>
-  <link rel="stylesheet" href="style.css?v=20270101-18">
+  <link rel="stylesheet" href="style.css?v=20270101-19">
   <script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -31,12 +31,6 @@
       <p class="muted" id="tenMinReason">使用最近4小时（240根已收盘1分钟K线）综合判断未来10分钟方向；不构成交易指令。</p>
       <p class="muted small" id="tenMinUpdated">每分钟自动更新 · 仅供参考</p>
       <div class="indicator-grid" id="tenMinIndicators" aria-live="polite"></div>
-      <div class="settlement-risk" id="settlementRisk" aria-live="polite">
-        <div class="risk-head"><span>临近结算风险监控</span><span class="risk-badge neutral" id="settlementRiskBadge">等待数据</span></div>
-        <p class="risk-title" id="settlementRiskTitle">监控预测到期前最后60秒</p>
-        <p class="risk-detail" id="settlementRiskDetail">使用 Binance USDⓈ-M Price Index 作为事件合约参考；最后60秒检测5秒/10秒反向速度，并对照现货与指数偏离。</p>
-        <p class="risk-stats" id="settlementRiskStats">本机近24小时异常样本：正在统计…</p>
-      </div>
     </section>
 
     <section class="section-head"><h2>周期分析</h2><span class="muted">规则信号 · 非预测保证</span></section>
@@ -101,6 +95,6 @@
       });
     }
   </script>
-  <script src="app.js?v=20270101-40"></script>
+  <script src="app.js?v=20270101-41"></script>
 </body>
 </html>
