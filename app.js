@@ -137,38 +137,65 @@ function analyze(){
 async function loadTenMinuteForecast(){
   const badge=$("tenMinSignal"), title=$("tenMinTitle"), reason=$("tenMinReason"), updated=$("tenMinUpdated");
   if(!badge||!title||!reason||!updated)return;
-  title.textContent="正在读取最近1分钟K线…";
+  title.textContent="正在获取实时1分钟K线…";
+  const sources=[
+    async()=>{
+      const rows=await fetchJson("https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",12000);
+      if(!Array.isArray(rows)||rows.length<12)throw new Error("币安备用接口数据不足");
+      return rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
+    },
+    async()=>{
+      const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",12000);
+      if(!Array.isArray(rows)||rows.length<12)throw new Error("币安接口数据不足");
+      return rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
+    },
+    async()=>{
+      const d=await fetchJson("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1",12000);
+      if(d.error?.length)throw new Error(d.error.join(", "));
+      const key=Object.keys(d.result||{}).find(k=>k!=="last"), rows=d.result?.[key];
+      if(!Array.isArray(rows)||rows.length<12)throw new Error("Kraken数据不足");
+      return rows.map(x=>({time:Number(x[0])*1000,close:Number(x[4])}));
+    },
+    async()=>{
+      const rows=await fetchJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60",12000);
+      if(!Array.isArray(rows)||rows.length<12)throw new Error("Coinbase数据不足");
+      return rows.map(x=>({time:Number(x[0])*1000,close:Number(x[4])})).sort((a,b)=>a.time-b.time);
+    }
+  ];
+  let candles=null, sourceName="", errors=[];
+  for(let i=0;i<sources.length;i++){
+    try{candles=await sources[i]();sourceName=["Binance","Binance备用","Kraken备用","Coinbase备用"][i];break;}
+    catch(e){errors.push(e.message||"连接失败");}
+  }
   try{
-    const d=await fetchJson("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1");
-    if(d.error?.length) throw new Error(d.error.join(", "));
-    const key=Object.keys(d.result||{}).find(k=>k!=="last"), rows=d.result?.[key];
-    if(!Array.isArray(rows)||rows.length<15) throw new Error("1分钟K线数量不足");
-    const c=rows.slice(-15).map(x=>Number(x[4])).filter(Number.isFinite);
-    if(c.length<15||c.some(x=>x<=0)) throw new Error("K线价格数据无效");
-    const now=c[c.length-1], fiveAgo=c[c.length-6], tenAgo=c[c.length-11];
+    if(!candles)throw new Error(errors.join("；"));
+    candles=candles.filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.close)&&x.close>0).sort((a,b)=>a.time-b.time);
+    // Exclude the currently-forming minute so the signal uses completed candles only.
+    const currentMinute=Math.floor(Date.now()/60000)*60000;
+    const c=candles.filter(x=>x.time<currentMinute).slice(-15).map(x=>x.close);
+    if(c.length<12)throw new Error("完整收盘K线不足，暂不输出信号");
+    const now=c[c.length-1], fiveAgo=c[Math.max(0,c.length-6)], tenAgo=c[Math.max(0,c.length-11)];
     const mom5=(now/fiveAgo-1)*100, mom10=(now/tenAgo-1)*100;
     const shortAvg=avg(c.slice(-3)), priorAvg=avg(c.slice(-6,-3)), baseAvg=avg(c.slice(-10,-3));
     const votes=[mom5>0.025?1:mom5< -0.025?-1:0,mom10>0.04?1:mom10< -0.04?-1:0,shortAvg>priorAvg?1:shortAvg<priorAvg?-1:0,shortAvg>baseAvg?1:shortAvg<baseAvg?-1:0];
     const score=votes.reduce((a,b)=>a+b,0);
     badge.className="signal wait";
     if(score>=3){
-      badge.textContent="偏涨"; badge.className="signal up";
-      title.textContent="未来10分钟：上涨倾向";
-      reason="最近5分钟 "+mom5.toFixed(3)+"%，最近10分钟 "+mom10.toFixed(3)+"%；短线动量指标多数向上。仅为技术倾向，不代表实际涨幅或胜率。";
+      badge.textContent="偏涨";badge.className="signal up";title.textContent="未来10分钟：上涨倾向";
+      reason="最近5分钟 "+mom5.toFixed(3)+"%，最近10分钟 "+mom10.toFixed(3)+"%；动量指标多数向上。";
     }else if(score<=-3){
-      badge.textContent="偏跌"; badge.className="signal down";
-      title.textContent="未来10分钟：下跌倾向";
-      reason="最近5分钟 "+mom5.toFixed(3)+"%，最近10分钟 "+mom10.toFixed(3)+"%；短线动量指标多数向下。仅为技术倾向，不代表实际跌幅或胜率。";
+      badge.textContent="偏跌";badge.className="signal down";title.textContent="未来10分钟：下跌倾向";
+      reason="最近5分钟 "+mom5.toFixed(3)+"%，最近10分钟 "+mom10.toFixed(3)+"%；动量指标多数向下。";
     }else{
-      badge.textContent="观望"; title.textContent="未来10分钟：方向不明确";
-      reason="最近5分钟 "+mom5.toFixed(3)+"%，最近10分钟 "+mom10.toFixed(3)+"%；多空指标分歧，暂不判断方向。";
+      badge.textContent="观望";title.textContent="未来10分钟：方向不明确";
+      reason="最近5分钟 "+mom5.toFixed(3)+"%，最近10分钟 "+mom10.toFixed(3)+"%；多空信号不一致。";
     }
-    updated.textContent="分析时间："+new Date().toLocaleTimeString("zh-CN")+" · 参考价 $"+fmt(now);
+    updated.textContent="数据源："+sourceName+" · 使用"+c.length+"根已收盘1分钟K线 · 更新："+new Date().toLocaleTimeString("zh-CN")+" · 仅为技术倾向";
   }catch(e){
-    badge.textContent="暂不可用"; badge.className="signal wait";
+    badge.textContent="暂不可用";badge.className="signal wait";
     title.textContent="10分钟方向暂无法判断";
-    reason="获取1分钟K线失败："+(e.message||"网络错误")+"。";
-    updated.textContent="等待下次刷新";
+    reason="暂时无法取得有效的已收盘1分钟K线："+(e.message||"网络错误");
+    updated.textContent="每分钟自动重试 · 不使用虚构数据";
   }
 }
 
