@@ -318,11 +318,13 @@ async function loadBinanceChart(nextInterval){
       chartLastCandleTime=chartCandles[chartCandles.length-1].time;
       window.__btc10mCurrent=nextInterval==="10m"?{...chartCandles[chartCandles.length-1]}:null;
       chartPrice.textContent="$"+fmt(chartCandles[chartCandles.length-1].close);
-      chartMeta.textContent="历史数据 "+chartCandles.length+" 根 · "+nextInterval+" · 等待实时推送";\n      renderTenMinuteSignalMarker();
+      chartMeta.textContent="历史数据 "+chartCandles.length+" 根 · "+nextInterval+" · 等待实时推送";
+      renderTenMinuteSignalMarker();
       binanceChart.timeScale().fitContent();
     }
   }else{
-    chartMeta.textContent="历史数据暂不可用："+errors.join(" / ");\n    showConnection("Binance K线连接失败");
+    chartMeta.textContent="历史数据暂不可用："+errors.join(" / ");
+    showConnection("Binance K线连接失败");
   }
   connectBinanceKline(nextInterval);
 }
@@ -343,7 +345,8 @@ function connectBinanceKline(nextInterval){
     if(binanceSocket!==socket)return;
     chartReconnectAttempt=0;
     setBinanceChartStatus("币安实时已连接",true);
-    chartMeta.textContent="Binance WebSocket · "+nextInterval+" · 实时更新";\n    showConnection("Binance 实时连接正常");
+    chartMeta.textContent="Binance WebSocket · "+nextInterval+" · 实时更新";
+    showConnection("Binance 实时连接正常");
   };
   socket.onmessage=(event)=>{
     if(binanceSocket!==socket)return;
