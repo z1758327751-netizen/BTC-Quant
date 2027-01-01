@@ -107,8 +107,9 @@ function aggregateThreeMinute(rows){
   }
   return [...groups.values()].sort((a,b)=>a.time-b.time).slice(-60);
 }
-async function getBinanceCandles(){
-  const sourceInterval=interval==="10m"?"1m":interval;
+async function getBinanceCandles(requestedInterval){
+  const selectedInterval=requestedInterval||interval;
+  const sourceInterval=selectedInterval==="10m"?"1m":selectedInterval;
   const urls=[
     "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
     "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600"
@@ -123,16 +124,13 @@ async function getBinanceCandles(){
   }
   if(!rows)throw new Error(errors.join("；")||"Binance 主备K线接口均不可用");
   const normalized=rows.map(x=>({time:Number(x[0])/1000,open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}));
-  return interval==="10m"?aggregateOHLC(normalized,10).slice(-60):normalized.slice(-60);
+  const currentOpen=Math.floor(Date.now()/60000)*60000;\n  const closed=normalized.filter(x=>x.time*1000<currentOpen);\n  return selectedInterval==="10m"?aggregateOHLC(closed,10).slice(-60):closed.slice(-60);
 }
-async function loadCandles(){
-  $("signalTitle").textContent="正在分析币安K线…";
+let candleRequestVersion=0;\nasync function loadCandles(){\n  const requestVersion=++candleRequestVersion;\n  const requestedInterval=interval;\n  $("signalTitle").textContent="正在分析币安K线…";
   try{
-    candles=await getBinanceCandles();
-    $("samples").textContent=candles.length;
+    const result=await getBinanceCandles(requestedInterval);\n    if(requestVersion!==candleRequestVersion||requestedInterval!==interval)return;\n    candles=result;\n    $("samples").textContent=candles.length;
     analyze();
-  }catch(e){
-    $("signal").textContent="观望"; $("signal").className="signal wait";
+  }catch(e){\n    if(requestVersion!==candleRequestVersion||requestedInterval!==interval)return;\n    $("signal").textContent="观望"; $("signal").className="signal wait";
     $("signalTitle").textContent="暂时无法取得币安K线";
     $("signalReason").textContent="Binance 主接口请求失败："+(e.message||"网络错误")+"。不会切换到其他交易所或使用虚构数据。";
   }
@@ -236,8 +234,8 @@ async function loadTenMinuteForecast(){
     const strongLong=score>=6&&trend>0&&macdVote>0&&volumeVote>=0&&rsi<72;
     const strongShort=score<=-6&&trend<0&&macdVote<0&&volumeVote<=0&&rsi>28;
     let side="wait",label="观望",headline="多指标尚未形成一致方向";
-    if(strongLong){side="long";label="偏涨";headline="多指标共振：上涨倾向";}
-    else if(strongShort){side="short";label="偏跌";headline="多指标共振：下跌倾向";}
+    if(strongLong){side="long";label="仅观察：偏涨";headline="多指标共振：上涨倾向（未经回测，仅观察）";}
+    else if(strongShort){side="short";label="仅观察：偏跌";headline="多指标共振：下跌倾向（未经回测，仅观察）";}
     tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
     badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");
     title.textContent=headline;
@@ -283,28 +281,26 @@ $("paperShort").addEventListener("click",()=>openPaper("short"));
 loadTicker(); connectBinanceTickerStream(); loadCandles(); loadTenMinuteForecast();
 setInterval(loadTicker,30000); // REST backup; live price comes from Binance WebSocket
 setInterval(loadCandles,15000);
-setInterval(loadTenMinuteForecast,15000);
+setInterval(loadTenMinuteForecast,15000);\nsetInterval(()=>{if(chartLastMessageAt&&Date.now()-chartLastMessageAt>20000){setBinanceChartStatus("数据可能过期，正在重连");if(chartInterval)loadBinanceChart(chartInterval);}},10000);
 
 
 // Binance live candlestick chart: REST history + WebSocket live kline updates.
 let binanceChart=null, binanceCandleSeries=null, binanceSocket=null, binanceReconnectTimer=null;
-let chartInterval=null, chartLastCandleTime=null, chartReconnectAttempt=0, chartMarkersApi=null, tenMinuteMarkerSide="wait";
+let chartInterval=null, chartLastCandleTime=null, chartReconnectAttempt=0, chartMarkersApi=null, tenMinuteMarkerSide="wait", chartLoadVersion=0, chartLastMessageAt=0;
 const chartStatus=$("binanceChartStatus"), chartMeta=$("chartMeta"), chartPrice=$("chartPrice");
-function renderTenMinuteSignalMarker(){
-  if(!binanceCandleSeries || !window.LightweightCharts || !chartLastCandleTime)return;
+function renderTenMinuteSignalMarker(){\n  if(!binanceCandleSeries || !window.LightweightCharts || !chartLastCandleTime)return;
   if(!chartMarkersApi && typeof LightweightCharts.createSeriesMarkers==="function"){
     chartMarkersApi=LightweightCharts.createSeriesMarkers(binanceCandleSeries,[]);
   }
   if(!chartMarkersApi || typeof chartMarkersApi.setMarkers!=="function")return;
-  const markers=[];
-  if(tenMinuteMarkerSide==="long" || tenMinuteMarkerSide==="short"){
+  const markers=[];\n  if(false && (tenMinuteMarkerSide==="long" || tenMinuteMarkerSide==="short")){
     const isLong=tenMinuteMarkerSide==="long";
     markers.push({
       time:chartLastCandleTime,
       position:isLong?"belowBar":"aboveBar",
       color:isLong?"#20d6a2":"#ff6476",
       shape:isLong?"arrowUp":"arrowDown",
-      text:isLong?"10分钟做多":"10分钟做空",
+      text:isLong?"10分钟观察偏涨":"10分钟观察偏跌",
       size:2
     });
   }
@@ -339,8 +335,7 @@ function initBinanceChart(){
 }
 async function loadBinanceChart(nextInterval){
   if(!binanceCandleSeries)return;
-  chartInterval=nextInterval;
-  if(binanceSocket){try{binanceSocket.close();}catch(e){} binanceSocket=null;}
+  chartInterval=nextInterval;\n  const loadVersion=++chartLoadVersion;\n  if(binanceSocket){try{binanceSocket.close();}catch(e){} binanceSocket=null;}
   if(binanceReconnectTimer){clearTimeout(binanceReconnectTimer);binanceReconnectTimer=null;}
   chartLastCandleTime=null;
   setBinanceChartStatus("加载币安历史数据…");
@@ -357,8 +352,7 @@ async function loadBinanceChart(nextInterval){
       rows=data;break;
     }catch(e){errors.push(e.message||"请求失败");}
   }
-  if(chartInterval!==nextInterval)return;
-  if(rows){
+  if(chartInterval!==nextInterval||loadVersion!==chartLoadVersion)return;\n  if(rows){
     let chartCandles=rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}))
       .filter(x=>Number.isFinite(x.time)&&[x.open,x.high,x.low,x.close].every(Number.isFinite));
     if(nextInterval==="10m")chartCandles=aggregateOHLC(chartCandles,10).slice(-60);
@@ -391,8 +385,7 @@ function connectBinanceKline(nextInterval){
   let socket;
   try{socket=new WebSocket(endpoint);binanceSocket=socket;}
   catch(e){scheduleBinanceReconnect(nextInterval);return;}
-  socket.onopen=()=>{
-    if(binanceSocket!==socket)return;
+  socket.onopen=()=>{\n    if(binanceSocket!==socket)return;\n    chartLastMessageAt=Date.now();
     chartReconnectAttempt=0;
     setBinanceChartStatus("币安实时已连接",true);
     chartMeta.textContent="Binance WebSocket · "+nextInterval+" · 实时更新";
@@ -402,8 +395,7 @@ function connectBinanceKline(nextInterval){
     if(binanceSocket!==socket)return;
     try{
       const message=JSON.parse(event.data), k=message.k;
-      if(!k)return;
-      const minuteCandle={time:Math.floor(Number(k.t)/1000),open:Number(k.o),high:Number(k.h),low:Number(k.l),close:Number(k.c)};
+      if(!k)return;\n      chartLastMessageAt=Date.now();\n      const minuteCandle={time:Math.floor(Number(k.t)/1000),open:Number(k.o),high:Number(k.h),low:Number(k.l),close:Number(k.c)};
       if(![minuteCandle.time,minuteCandle.open,minuteCandle.high,minuteCandle.low,minuteCandle.close].every(Number.isFinite))return;
       let candle=minuteCandle;
       if(nextInterval==="10m"){
@@ -427,9 +419,7 @@ function connectBinanceKline(nextInterval){
     }catch(e){}
   };
   socket.onerror=()=>{setBinanceChartStatus("币安连接异常，尝试重连");};
-  socket.onclose=()=>{
-    if(binanceSocket===socket){binanceSocket=null;showConnection("Binance K线连接中断，正在重连");scheduleBinanceReconnect(nextInterval);}
-  };
+  socket.onclose=()=>{\n    if(binanceSocket===socket){binanceSocket=null;showConnection("Binance K线连接中断，正在补齐数据并重连");setBinanceChartStatus("连接中断，数据可能过期");loadBinanceChart(nextInterval);}\n  };
 }
 function scheduleBinanceReconnect(nextInterval){
   if(chartInterval!==nextInterval)return;
