@@ -206,6 +206,7 @@ function macdValues(closes){
   return {line:line.at(-1),signal:signal.at(-1),hist:line.at(-1)-signal.at(-1),prevHist:line.at(-2)-signal.at(-2)};
 }
 let tenMinuteRequestVersion=0;
+let tenMinuteLoading=false;
 let tenMinuteForecastHistory=[];
 try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistory")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];}catch(e){tenMinuteForecastHistory=[];}
 function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistory",JSON.stringify(tenMinuteForecastHistory.slice(-2000)));}catch(e){}}
@@ -251,8 +252,9 @@ async function loadTenMinuteForecast(){
   const requestVersion=++tenMinuteRequestVersion;
   const badge=$("tenMinSignal"), title=$("tenMinTitle"), reason=$("tenMinReason"), updated=$("tenMinUpdated");
   const details=$("tenMinIndicators");
-  if(!badge||!title||!reason||!updated)return;
-  title.textContent="正在计算多指标…";
+  if(!badge||!title||!reason||!updated||tenMinuteLoading)return;
+  tenMinuteLoading=true;
+  title.textContent="正在获取币安1分钟K线…";
   let rows=null,sourceName="",errors=[];
   const urls=[
     "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=1000",
@@ -326,12 +328,14 @@ async function loadTenMinuteForecast(){
       details.innerHTML=rowsHtml.map(x=>"<div class='indicator-item'><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");
     }
     updated.textContent="Binance · 最近4小时240根连续已收盘1分钟K线 · 每根只记录一次 · 10分钟后核验 · "+new Date().toLocaleTimeString("zh-CN");
+    tenMinuteLoading=false;
   }catch(e){
     if(requestVersion!==tenMinuteRequestVersion)return;
     badge.textContent="观望";badge.className="signal wait";title.textContent="数据不足，暂不输出方向";
     reason=e.message||"指标计算失败";tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();
     if(details)details.innerHTML="";
     updated.textContent="暂停生成新记录 · 数据恢复后自动重试";
+    tenMinuteLoading=false;
   }
 }
 
