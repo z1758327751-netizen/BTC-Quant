@@ -162,7 +162,9 @@ async function getBinanceCandles(requestedInterval){
   const lookbackHours=selectedInterval==="10m"?12:selectedInterval==="5m"?8:selectedInterval==="1m"?168:4;
   const targetCount=selectedInterval==="1m"?10080:lookbackHours*60/intervalMinutes;
   const sourceStep=sourceInterval==="1m"?60:sourceInterval==="3m"?180:sourceInterval==="5m"?300:60;
-  const rows=await fetchBinanceKlineHistory(sourceInterval,targetCount);
+  // Fetch one extra minute so filtering out the currently forming candle still leaves 10,080 closed samples.
+  const fetchCount=targetCount+(selectedInterval==="1m"?1:0);
+  const rows=await fetchBinanceKlineHistory(sourceInterval,fetchCount);
   if(!Array.isArray(rows)||rows.length<targetCount)throw new Error("最近"+(selectedInterval==="1m"?"7天":lookbackHours+"小时")+"K线数据不足");
   const normalized=rows.map(x=>({time:Number(x[0])/1000,open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}))
     .filter(x=>[x.time,x.open,x.high,x.low,x.close].every(Number.isFinite));
