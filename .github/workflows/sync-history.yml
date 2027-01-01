@@ -108,6 +108,12 @@ jobs:
                   month_rows = download_month_via_api(month)
                   source = "Binance public API fallback"
               month_rows = [row for row in month_rows if len(row) >= 12]
+              # Binance archives may encode timestamps in microseconds; normalize to milliseconds.
+              for row in month_rows:
+                  for index in (0, 6):
+                      stamp = int(row[index])
+                      if stamp > 100_000_000_000_000:
+                          row[index] = str(stamp // 1000)
               month_start, month_end = month_bounds(month)
               for row in month_rows:
                   rows_by_time[int(row[0])] = row[:12]
