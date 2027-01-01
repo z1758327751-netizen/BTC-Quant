@@ -210,7 +210,7 @@ async function loadTenMinuteForecast(){
     badge.textContent="暂不可用";badge.className="signal wait";
     title.textContent="10分钟方向暂无法判断";
     reason="当前没有足够的实时1分钟K线："+(e.message||"行情接口连接失败");
-    updated.textContent="每分钟自动重试 · 不使用虚构数据";
+    tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();\n    updated.textContent="每分钟自动重试 · 不使用虚构数据";
   }
 }
 
@@ -235,8 +235,28 @@ setInterval(loadTenMinuteForecast,15000);
 
 // Binance live candlestick chart: REST history + WebSocket live kline updates.
 let binanceChart=null, binanceCandleSeries=null, binanceSocket=null, binanceReconnectTimer=null;
-let chartInterval=null, chartLastCandleTime=null, chartReconnectAttempt=0;
+let chartInterval=null, chartLastCandleTime=null, chartReconnectAttempt=0, chartMarkersApi=null, tenMinuteMarkerSide="wait";
 const chartStatus=$("binanceChartStatus"), chartMeta=$("chartMeta"), chartPrice=$("chartPrice");
+function renderTenMinuteSignalMarker(){
+  if(!binanceCandleSeries || !window.LightweightCharts || !chartLastCandleTime)return;
+  if(!chartMarkersApi && typeof LightweightCharts.createSeriesMarkers==="function"){
+    chartMarkersApi=LightweightCharts.createSeriesMarkers(binanceCandleSeries,[]);
+  }
+  if(!chartMarkersApi || typeof chartMarkersApi.setMarkers!=="function")return;
+  const markers=[];
+  if(tenMinuteMarkerSide==="long" || tenMinuteMarkerSide==="short"){
+    const isLong=tenMinuteMarkerSide==="long";
+    markers.push({
+      time:chartLastCandleTime,
+      position:isLong?"belowBar":"aboveBar",
+      color:isLong?"#20d6a2":"#ff6476",
+      shape:isLong?"arrowUp":"arrowDown",
+      text:isLong?"10分钟做多":"10分钟做空",
+      size:2
+    });
+  }
+  chartMarkersApi.setMarkers(markers);
+}
 function setBinanceChartStatus(message, connected=false){
   if(!chartStatus)return;
   chartStatus.textContent=message;
@@ -295,11 +315,11 @@ async function loadBinanceChart(nextInterval){
       chartLastCandleTime=chartCandles[chartCandles.length-1].time;
       window.__btc10mCurrent=nextInterval==="10m"?{...chartCandles[chartCandles.length-1]}:null;
       chartPrice.textContent="$"+fmt(chartCandles[chartCandles.length-1].close);
-      chartMeta.textContent="历史数据 "+chartCandles.length+" 根 · "+nextInterval+" · 等待实时推送";
+      chartMeta.textContent="历史数据 "+chartCandles.length+" 根 · "+nextInterval+" · 等待实时推送";\n      renderTenMinuteSignalMarker();
       binanceChart.timeScale().fitContent();
     }
   }else{
-    chartMeta.textContent="历史数据暂不可用："+errors.join(" / ");
+    chartMeta.textContent="历史数据暂不可用："+errors.join(" / ");\n    showConnection("Binance K线连接失败");
   }
   connectBinanceKline(nextInterval);
 }
@@ -320,7 +340,7 @@ function connectBinanceKline(nextInterval){
     if(binanceSocket!==socket)return;
     chartReconnectAttempt=0;
     setBinanceChartStatus("币安实时已连接",true);
-    chartMeta.textContent="Binance WebSocket · "+nextInterval+" · 实时更新";
+    chartMeta.textContent="Binance WebSocket · "+nextInterval+" · 实时更新";\n    showConnection("Binance 实时连接正常");
   };
   socket.onmessage=(event)=>{
     if(binanceSocket!==socket)return;
@@ -352,7 +372,7 @@ function connectBinanceKline(nextInterval){
   };
   socket.onerror=()=>{setBinanceChartStatus("币安连接异常，尝试重连");};
   socket.onclose=()=>{
-    if(binanceSocket===socket){binanceSocket=null;scheduleBinanceReconnect(nextInterval);}
+    if(binanceSocket===socket){binanceSocket=null;showConnection("Binance K线连接中断，正在重连");scheduleBinanceReconnect(nextInterval);}
   };
 }
 function scheduleBinanceReconnect(nextInterval){
