@@ -248,6 +248,7 @@ async function loadBinanceChart(nextInterval){
     binanceCandleSeries.setData(candles);
     if(candles.length){
       chartLastCandleTime=candles[candles.length-1].time;
+      window.__btc10mCurrent=nextInterval==="10m"?{...candles[candles.length-1]}:null;
       chartPrice.textContent="$"+fmt(candles[candles.length-1].close);
       chartMeta.textContent="历史数据 "+candles.length+" 根 · "+nextInterval+" · 等待实时推送";
       binanceChart.timeScale().fitContent();
