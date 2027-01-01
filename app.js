@@ -241,8 +241,8 @@ function macdValues(closes){
 let tenMinuteRequestVersion=0;
 let tenMinuteLoading=false;
 let tenMinuteForecastHistory=[];
-try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistory")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];}catch(e){tenMinuteForecastHistory=[];}
-function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistory",JSON.stringify(tenMinuteForecastHistory.slice(-2000)));}catch(e){}}
+try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistory")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-100);}catch(e){tenMinuteForecastHistory=[];}
+function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistory",JSON.stringify(tenMinuteForecastHistory.slice(-100)));}catch(e){}}
 let historyPage=0;
 function renderTenMinuteHistory(){
   const el=$("tenMinHistory");if(!el)return;
@@ -293,7 +293,7 @@ function settleTenMinuteForecasts(bars){
 function recordTenMinuteForecast(item){
   if(tenMinuteForecastHistory.some(x=>x.barTime===item.barTime))return;
   tenMinuteForecastHistory.push(item);
-  tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-2000);
+  tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-100);
   saveTenMinuteHistory();renderTenMinuteHistory();renderTenMinuteSignalMarker();
 }
 async function loadTenMinuteForecast(){
