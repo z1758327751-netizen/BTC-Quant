@@ -99,7 +99,8 @@ async function getCoinbaseCandles(){
   return interval==="3m"?aggregateThreeMinute(rows):normalized.slice(-60);
 }
 async function getBinanceCandles(){
-  const sourceInterval=interval==="10m"?"1m":interval;\n  const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600");
+  const sourceInterval=interval==="10m"?"1m":interval;
+  const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600");
   if(!Array.isArray(rows)||rows.length<30) throw new Error("Binance K线数据不足");
   const normalized=rows.map(x=>({time:Number(x[0])/1000,open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}));
   return interval==="10m"?aggregateOHLC(normalized,10).slice(-60):normalized.slice(-60);
