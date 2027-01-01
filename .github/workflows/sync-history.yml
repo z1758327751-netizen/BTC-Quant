@@ -1,0 +1,99 @@
+name: Sync BTC 1-minute history (last 6 complete months)
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - ".github/workflows/sync-history.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: btc-history-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Download and merge Binance public archives
+        run: |
+          python - <<'PY'
+          import csv, gzip, io, json, os, urllib.request, zipfile
+          from datetime import datetime, timezone
+
+          symbol = "BTCUSDT"
+          months = ["2026-07", "2026-08", "2026-09", "2026-10", "2026-11", "2026-12"]
+          header = ["open_time", "open", "high", "low", "close", "volume",
+                    "close_time", "quote_volume", "trades",
+                    "taker_buy_base", "taker_buy_quote", "ignore"]
+          rows_by_time = {}
+
+          for month in months:
+              filename = f"{symbol}-1m-{month}.zip"
+              url = f"https://data.binance.vision/data/spot/monthly/klines/{symbol}/1m/{filename}"
+              print(f"Downloading {url}", flush=True)
+              request = urllib.request.Request(url, headers={"User-Agent": "BTC-Quant-history-sync/1.0"})
+              with urllib.request.urlopen(request, timeout=90) as response:
+                  archive_bytes = response.read()
+              with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+                  csv_names = [n for n in archive.namelist() if n.lower().endswith(".csv")]
+                  if not csv_names:
+                      raise RuntimeError(f"No CSV found in {filename}")
+                  with archive.open(csv_names[0]) as raw:
+                      reader = csv.reader(io.TextIOWrapper(raw, encoding="utf-8"))
+                      count = 0
+                      for row in reader:
+                          if not row or row[0] == "open_time":
+                              continue
+                          if len(row) < 12:
+                              raise RuntimeError(f"Malformed row in {filename}: {row}")
+                          rows_by_time[int(row[0])] = row[:12]
+                          count += 1
+              print(f"{month}: {count} rows", flush=True)
+
+          ordered = [rows_by_time[t] for t in sorted(rows_by_time)]
+          expected_min = 250000
+          if len(ordered) < expected_min:
+              raise RuntimeError(f"Only {len(ordered)} candles found; expected at least {expected_min}. Refusing to publish incomplete history.")
+
+          os.makedirs("data", exist_ok=True)
+          out_path = "data/BTCUSDT-1m-2026-07_to_2026-12.csv.gz"
+          with open(out_path, "wb") as raw_out:
+              with gzip.GzipFile(fileobj=raw_out, mode="wb", mtime=0, compresslevel=9) as gz:
+                  text_out = io.TextIOWrapper(gz, encoding="utf-8", newline="")
+                  writer = csv.writer(text_out, lineterminator="\\n")
+                  writer.writerow(header)
+                  writer.writerows(ordered)
+                  text_out.flush()
+                  text_out.detach()
+
+          first_ms, last_ms = int(ordered[0][0]), int(ordered[-1][0])
+          manifest = {
+              "symbol": symbol, "interval": "1m", "source": "Binance public data archive",
+              "months": months, "rows": len(ordered),
+              "first_open_time_utc": datetime.fromtimestamp(first_ms / 1000, timezone.utc).isoformat(),
+              "last_open_time_utc": datetime.fromtimestamp(last_ms / 1000, timezone.utc).isoformat(),
+              "file": out_path, "format": "gzip-compressed CSV"
+          }
+          with open("data/BTCUSDT-1m-2026-07_to_2026-12.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+              f.write("\\n")
+          print(json.dumps(manifest, ensure_ascii=False, indent=2), flush=True)
+          PY
+
+      - name: Commit historical dataset
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/
+          git commit -m "Add BTC 1-minute historical data for Jul-Dec 2026"
+          git push
