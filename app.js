@@ -274,17 +274,27 @@ if(historyContainer)historyContainer.addEventListener("click",event=>{
 renderTenMinuteHistory();
 function settleTenMinuteForecasts(bars){
   let changed=false;
+  if(!Array.isArray(bars)||!bars.length){renderTenMinuteHistory();return;}
+  const latestClosedTime=Math.max(...bars.map(x=>Number(x.time)).filter(Number.isFinite));
   for(const item of tenMinuteForecastHistory){
-    if(item.outcome||!item.targetTime)continue;
-    const target=bars.find(x=>x.time+60000>=item.targetTime&&x.time>=item.signalTime);
-    if(target){
-      const pct=(target.close/item.entryPrice-1)*100;
+    if(item.outcome)continue;
+    const targetTime=Number(item.targetTime), signalTime=Number(item.signalTime);
+    const entryPrice=Number(item.entryPrice);
+    if(!Number.isFinite(targetTime)||!Number.isFinite(signalTime)||!Number.isFinite(entryPrice)||entryPrice<=0)continue;
+    // targetTime is minute-aligned: settle only against that exact 1m candle.
+    const targetBarTime=Math.floor(targetTime/60000)*60000;
+    const target=bars.find(x=>Number(x.time)===targetBarTime&&Number(x.time)>=signalTime);
+    if(target&&Number.isFinite(Number(target.close))&&Number(target.close)>0){
+      const pct=(Number(target.close)/entryPrice-1)*100;
       item.returnPct=pct;
       item.outcome=Math.abs(pct)<0.01?"flat":pct>0?"up":"down";
       item.correct=item.side==="long"?item.outcome==="up":item.side==="short"?item.outcome==="down":null;
-      item.settledAt=target.time+60000;changed=true;
-    }else if(bars.length&&bars[0].time>item.targetTime){
-      item.outcome="unverified";item.correct=null;item.settledAt=Date.now();changed=true;
+      item.settledAt=Number(target.closeTime)||targetBarTime+60000;
+      changed=true;
+    }else if(latestClosedTime>=targetBarTime){
+      // The target minute has passed but its exact candle is unavailable: never substitute a later price.
+      item.outcome="unverified";item.correct=null;item.settledAt=Date.now();item.settlementNote="目标分钟K线缺失";
+      changed=true;
     }
   }
   if(changed)saveTenMinuteHistory();
