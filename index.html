@@ -31,6 +31,11 @@
       <p class="muted" id="tenMinReason">使用最近4小时（240根已收盘1分钟K线）综合判断未来10分钟方向；不构成交易指令。</p>
       <p class="muted small" id="tenMinUpdated">每分钟自动更新 · 仅供参考</p>
       <div class="indicator-grid" id="tenMinIndicators" aria-live="polite"></div>
+      <div class="settlement-risk" id="settlementRisk" aria-live="polite">
+        <div class="risk-head"><span>临近结算风险监控</span><span class="risk-badge neutral" id="settlementRiskBadge">等待数据</span></div>
+        <p class="risk-title" id="settlementRiskTitle">监控预测到期前最后60秒</p>
+        <p class="risk-detail" id="settlementRiskDetail">最后60秒、30秒、10秒分阶段观察反向波动；不提前改变正式结算结果。</p>
+      </div>
     </section>
 
     <section class="section-head"><h2>周期分析</h2><span class="muted">规则信号 · 非预测保证</span></section>
@@ -95,6 +100,6 @@
       });
     }
   </script>
-  <script src="app.js?v=20270101-36"></script>
+  <script src="app.js?v=20270101-37"></script>
 </body>
 </html>
