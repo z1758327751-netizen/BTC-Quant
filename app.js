@@ -22,10 +22,19 @@ function showConnection(provider){
 async function loadTicker(){
   const providers = [
     async ()=>{
+      const d=await fetchJson("https://api.kraken.com/0/public/Ticker?pair=XBTUSD");
+      if(d.error?.length) throw new Error("Kraken: "+d.error.join(", "));
+      const key=Object.keys(d.result||{})[0], t=d.result?.[key];
+      if(!t) throw new Error("Kraken 返回数据无效");
+      const last=Number(t.c?.[0]), open=Number(t.o);
+      if(!Number.isFinite(last)||!Number.isFinite(open)||last<=0||open<=0) throw new Error("Kraken 价格字段无效");
+      return {last,pct:(last-open)/open*100,high:Number(t.h?.[1]),low:Number(t.l?.[1]),name:"Kraken"};
+    },
+    async ()=>{
       const d = await fetchJson("https://api.exchange.coinbase.com/products/BTC-USD/stats");
       const last=Number(d.last), open=Number(d.open);
       if(!Number.isFinite(last)||!Number.isFinite(open)||last<=0||open<=0) throw new Error("Coinbase 返回数据无效");
-      return {last,pct:(last-open)/open*100,high:Number(d.high),low:Number(d.low),name:"Coinbase"};
+      return {last,pct:(last-open)/open*100,high:Number(d.high),low:Number(d.low),name:"Coinbase 备用"};
     },
     async ()=>{
       const d = await fetchJson("https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT");
@@ -62,6 +71,16 @@ function aggregateThreeMinute(rows){
   return [...groups.values()].sort((a,b)=>a.time-b.time).slice(-60);
 }
 
+async function getKrakenCandles(){
+  const minutes=interval==="5m"?5:1;
+  const d=await fetchJson("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval="+minutes);
+  if(d.error?.length) throw new Error("Kraken: "+d.error.join(", "));
+  const key=Object.keys(d.result||{}).find(k=>k!=="last");
+  const rows=d.result?.[key];
+  if(!Array.isArray(rows)||rows.length<30) throw new Error("Kraken K线数据不足");
+  const normalized=rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
+  return interval==="3m"?aggregateThreeMinute(normalized.map(x=>[x.time,0,0,0,x.close])):normalized.slice(-60);
+}
 async function getCoinbaseCandles(){
   const granularity=interval==="5m"?300:60;
   const rows=await fetchJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity="+granularity);
@@ -77,7 +96,7 @@ async function getBinanceCandles(){
 }
 async function loadCandles(){
   $("signalTitle").textContent="正在分析K线…";
-  const providers=[getCoinbaseCandles,getBinanceCandles];
+  const providers=[getKrakenCandles,getCoinbaseCandles,getBinanceCandles];
   let errors=[];
   for(let i=0;i<providers.length;i++){
     try{
