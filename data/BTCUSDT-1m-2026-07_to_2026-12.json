@@ -1,0 +1,18 @@
+{
+  "symbol": "BTCUSDT",
+  "interval": "1m",
+  "source": "Binance public archives/API; OKX public BTC-USDT history used only when Binance is unavailable",
+  "months": [
+    "2026-07",
+    "2026-08",
+    "2026-09",
+    "2026-10",
+    "2026-11",
+    "2026-12"
+  ],
+  "rows": 264960,
+  "first_open_time_utc": "2026-07-01T00:00:00+00:00",
+  "last_open_time_utc": "2026-12-31T23:59:00+00:00",
+  "file": "data/BTCUSDT-1m-2026-07_to_2026-12.csv.gz",
+  "format": "gzip-compressed CSV"
+}\n
