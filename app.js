@@ -311,6 +311,12 @@ function renderSettlementRisk(){
   const spot=Number(lastPrice),basisPct=Number.isFinite(spot)&&spot>0?Math.abs((spot/price-1)*100):null;
   const atr=Math.max(0.01,Number(item.atrPct)||0.1);
   const medium=Math.max(0.012,atr*0.08),high=Math.max(0.03,atr*0.18);
+  if(adverse5===null&&adverse10===null&&(basisPct===null||basisPct<medium)){
+    badge.textContent="指数采样中";badge.className="risk-badge neutral";
+    title.textContent=stage+" · 正在积累5秒/10秒指数样本";
+    detail.textContent="当前指数已连接，但尚无足够连续样本进行反向速度评级；不会把样本不足判成低风险。";
+    return;
+  }
   let level="低",cls="low";
   if((adverse5!==null&&adverse5>=high*0.60)||(adverse10!==null&&adverse10>=high)||(basisPct!==null&&basisPct>=0.08)){level="高";cls="high";}
   else if((adverse5!==null&&adverse5>=medium*0.55)||(adverse10!==null&&adverse10>=medium)||(basisPct!==null&&basisPct>=0.04)){level="中";cls="medium";}
@@ -342,7 +348,7 @@ function renderTenMinuteHistory(){
   el.innerHTML="<div class='history-summary'>已结算方向预测 "+settled.length+" 条 · 现货方向核验命中率 "+rate+"（不等于币安事件合约结算）</div>"+
     (items.length?items.map(x=>{
       const side=x.side==="long"?"偏涨":x.side==="short"?"偏跌":"观望";
-      const result=x.outcome==="up"?"10分钟后上涨":x.outcome==="down"?"10分钟后下跌":x.outcome==="flat"?"10分钟后近乎持平":x.outcome==="unverified"?"数据缺口，无法核验":"等待10分钟结算";
+      const result=x.outcome==="up"?"现货10分钟后上涨":x.outcome==="down"?"现货10分钟后下跌":x.outcome==="flat"?"现货10分钟后近乎持平":x.outcome==="unverified"?"数据缺口，无法核验":"等待10分钟现货核验";
       const verdict=x.correct===true?" · 命中":x.correct===false?" · 未命中":"";
       return "<div class='history-row'><span>"+new Date(x.signalTime).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})+"</span><b class='"+(x.side==="long"?"history-up":x.side==="short"?"history-down":"")+"'>"+side+"</b><span>$"+fmt(x.entryPrice)+"</span><span>"+result+verdict+"</span></div>";
     }).join(""):"<div class='history-empty'>新预测产生后，会从这里开始保留历史记录。</div>")+
