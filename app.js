@@ -299,7 +299,6 @@ function settleTenMinuteForecasts(bars){
   }
   if(changed)saveTenMinuteHistory();
   renderTenMinuteHistory();
-  renderSettlementRisk();
 }
 function recordTenMinuteForecast(item){
   if(tenMinuteForecastHistory.some(x=>x.barTime===item.barTime))return;
