@@ -195,6 +195,8 @@ async function loadTenMinuteForecast(){
     const votes=[mom5>0.025?1:mom5< -0.025?-1:0,mom10>0.04?1:mom10< -0.04?-1:0,shortAvg>priorAvg?1:shortAvg<priorAvg?-1:0,shortAvg>baseAvg?1:shortAvg<baseAvg?-1:0];
     const score=votes.reduce((a,b)=>a+b,0);
     badge.className="signal wait";
+    tenMinuteMarkerSide=score>=3?"long":score<=-3?"short":"wait";
+    renderTenMinuteSignalMarker();
     if(score>=3){
       badge.textContent="偏涨";badge.className="signal up";title.textContent="未来10分钟：上涨倾向";
       reason="最近5分钟 "+mom5.toFixed(3)+"%，最近10分钟 "+mom10.toFixed(3)+"%；动量指标多数向上。";
@@ -210,7 +212,8 @@ async function loadTenMinuteForecast(){
     badge.textContent="暂不可用";badge.className="signal wait";
     title.textContent="10分钟方向暂无法判断";
     reason="当前没有足够的实时1分钟K线："+(e.message||"行情接口连接失败");
-    tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();\n    updated.textContent="每分钟自动重试 · 不使用虚构数据";
+    tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();
+    updated.textContent="每分钟自动重试 · 不使用虚构数据";
   }
 }
 
