@@ -223,9 +223,13 @@ let tenMinuteLoading=false;
 let tenMinuteForecastHistory=[];
 try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistory")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];}catch(e){tenMinuteForecastHistory=[];}
 function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistory",JSON.stringify(tenMinuteForecastHistory.slice(-2000)));}catch(e){}}
+let historyPage=0;
 function renderTenMinuteHistory(){
   const el=$("tenMinHistory");if(!el)return;
-  const items=tenMinuteForecastHistory.slice(-12).reverse();
+  const totalPages=Math.max(1,Math.ceil(tenMinuteForecastHistory.length/10));
+  historyPage=Math.min(historyPage,totalPages-1);
+  const sorted=tenMinuteForecastHistory.slice().reverse();
+  const items=sorted.slice(historyPage*10,historyPage*10+10);
   const settled=tenMinuteForecastHistory.filter(x=>(x.side==="long"||x.side==="short")&&(x.outcome==="up"||x.outcome==="down"));
   const hits=settled.filter(x=>x.correct).length;
   const rate=settled.length?(hits/settled.length*100).toFixed(1)+"%":"暂无";
@@ -235,8 +239,17 @@ function renderTenMinuteHistory(){
       const result=x.outcome==="up"?"10分钟后上涨":x.outcome==="down"?"10分钟后下跌":x.outcome==="flat"?"10分钟后近乎持平":x.outcome==="unverified"?"数据缺口，无法核验":"等待10分钟结算";
       const verdict=x.correct===true?" · 命中":x.correct===false?" · 未命中":"";
       return "<div class='history-row'><span>"+new Date(x.signalTime).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})+"</span><b class='"+(x.side==="long"?"history-up":x.side==="short"?"history-down":"")+"'>"+side+"</b><span>$"+fmt(x.entryPrice)+"</span><span>"+result+verdict+"</span></div>";
-    }).join(""):"<div class='history-empty'>新预测产生后，会从这里开始保留历史记录。</div>");
+    }).join(""):"<div class='history-empty'>新预测产生后，会从这里开始保留历史记录。</div>")+
+    "<div class='history-pagination'><button type='button' data-history-page='prev' "+(historyPage===0?"disabled":"")+">上一页</button><span>第 "+(historyPage+1)+" / "+totalPages+" 页 · 共 "+tenMinuteForecastHistory.length+" 条</span><button type='button' data-history-page='next' "+(historyPage>=totalPages-1?"disabled":"")+">下一页</button></div>";
 }
+const historyContainer=$("tenMinHistory");
+if(historyContainer)historyContainer.addEventListener("click",event=>{
+  const button=event.target.closest("[data-history-page]");
+  if(!button||button.disabled)return;
+  const pages=Math.max(1,Math.ceil(tenMinuteForecastHistory.length/10));
+  historyPage=button.dataset.historyPage==="next"?Math.min(pages-1,historyPage+1):Math.max(0,historyPage-1);
+  renderTenMinuteHistory();
+});
 function settleTenMinuteForecasts(bars){
   let changed=false;
   for(const item of tenMinuteForecastHistory){
