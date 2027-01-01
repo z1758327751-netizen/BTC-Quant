@@ -35,3 +35,6 @@
 .history-pagination button:disabled{opacity:.35}
 .history-pagination span{font-size:10px;color:#8d9bb5;text-align:center}
 
+
+/* Independent price-entry signal */
+#entrySignal{white-space:normal;text-align:right;max-width:52%}
