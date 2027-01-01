@@ -477,24 +477,17 @@ async function loadBinanceChart(nextInterval){
   chartLastCandleTime=null;chartFirstCandleTime=null;
   setBinanceChartStatus("加载币安历史数据…");
   const sourceInterval=nextInterval==="10m"?"1m":nextInterval;
-  const urls=[
-    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=1000",
-    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=1000"
-  ];
   let rows=null, errors=[];
-  for(const url of urls){
-    try{
-      const data=await fetchJson(url,12000);
-      if(!Array.isArray(data)||!data.length)throw new Error("历史K线为空");
-      rows=data;break;
-    }catch(e){errors.push(e.message||"请求失败");}
-  }
+  try{
+    rows=await fetchBinanceKlineHistory(sourceInterval,nextInterval==="1m"?10080:1000,12000);
+  }catch(e){errors.push(e.message||"请求失败");}
   if(chartInterval!==nextInterval||loadVersion!==chartLoadVersion)return;
   if(rows){
     let chartCandles=rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}))
       .filter(x=>Number.isFinite(x.time)&&[x.open,x.high,x.low,x.close].every(Number.isFinite));
     if(nextInterval==="10m")chartCandles=aggregateOHLC(chartCandles,10).slice(-72);
     else if(nextInterval==="5m")chartCandles=chartCandles.slice(-96);
+    else if(nextInterval==="1m")chartCandles=chartCandles.slice(-10080);
     else chartCandles=chartCandles.slice(-300);
     binanceCandleSeries.setData(chartCandles);
     if(chartCandles.length){
