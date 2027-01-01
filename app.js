@@ -124,9 +124,10 @@ async function getBinanceCandles(requestedInterval){
   }
   if(!rows)throw new Error(errors.join("；")||"Binance 主备K线接口均不可用");
   const normalized=rows.map(x=>({time:Number(x[0])/1000,open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}));
-  const currentOpen=Math.floor(Date.now()/60000)*60000;
-  const closed=normalized.filter(x=>x.time*1000<currentOpen);
-  return selectedInterval==="10m"?aggregateOHLC(closed,10).slice(-60):closed.slice(-60);
+  const intervalMs=selectedInterval==="10m"?600000:selectedInterval==="5m"?300000:selectedInterval==="3m"?180000:60000;
+  const closed=normalized.filter(x=>x.time*1000+intervalMs<=Date.now());
+  const complete=selectedInterval==="10m"?aggregateOHLC(closed,10).filter(x=>x.time*1000+600000<=Date.now()):closed;
+  return complete.slice(-60);
 }
 let candleRequestVersion=0;
 async function loadCandles(){
