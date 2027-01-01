@@ -44,3 +44,5 @@
 .risk-badge.high{background:#4a252c;color:#ff9ca8}
 .risk-title{font-size:13px;font-weight:750;margin:10px 0 5px;color:#edf2ff}
 .risk-detail{font-size:10px;line-height:1.55;color:#8d9bb5;margin:0}
+
+.risk-detail{white-space:pre-line}
