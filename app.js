@@ -108,8 +108,19 @@ function aggregateThreeMinute(rows){
 }
 async function getBinanceCandles(){
   const sourceInterval=interval==="10m"?"1m":interval;
-  const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600");
-  if(!Array.isArray(rows)||rows.length<30) throw new Error("Binance K线数据不足");
+  const urls=[
+    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600"
+  ];
+  let rows=null, errors=[];
+  for(const url of urls){
+    try{
+      const data=await fetchJson(url,10000);
+      if(!Array.isArray(data)||data.length<30)throw new Error("K线数据不足");
+      rows=data;break;
+    }catch(e){errors.push(url.includes("data-api")?"公共备用节点："+(e.message||"失败"):"主节点："+(e.message||"失败"));}
+  }
+  if(!rows)throw new Error(errors.join("；")||"Binance 主备K线接口均不可用");
   const normalized=rows.map(x=>({time:Number(x[0])/1000,open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}));
   return interval==="10m"?aggregateOHLC(normalized,10).slice(-60):normalized.slice(-60);
 }
