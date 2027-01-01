@@ -8,7 +8,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="manifest" href="manifest.webmanifest">
   <title>BTC-Quant | 比特币量化观察</title>
-  <link rel="stylesheet" href="style.css?v=20270101-16">
+  <link rel="stylesheet" href="style.css?v=20270101-17">
   <script src="https://unpkg.com/lightweight-charts@5.0.8/dist/lightweight-charts.standalone.production.js"></script>
 </head>
 <body>
@@ -34,7 +34,7 @@
       <div class="settlement-risk" id="settlementRisk" aria-live="polite">
         <div class="risk-head"><span>临近结算风险监控</span><span class="risk-badge neutral" id="settlementRiskBadge">等待数据</span></div>
         <p class="risk-title" id="settlementRiskTitle">监控预测到期前最后60秒</p>
-        <p class="risk-detail" id="settlementRiskDetail">最后60秒、30秒、10秒分阶段观察反向波动；不提前改变正式结算结果。</p>
+        <p class="risk-detail" id="settlementRiskDetail">使用 Binance USDⓈ-M Price Index 作为事件合约参考；最后60秒检测5秒/10秒反向速度，并对照现货与指数偏离。</p>
       </div>
     </section>
 
@@ -100,6 +100,6 @@
       });
     }
   </script>
-  <script src="app.js?v=20270101-37"></script>
+  <script src="app.js?v=20270101-38"></script>
 </body>
 </html>
