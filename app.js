@@ -250,6 +250,8 @@ if(historyContainer)historyContainer.addEventListener("click",event=>{
   historyPage=button.dataset.historyPage==="next"?Math.min(pages-1,historyPage+1):Math.max(0,historyPage-1);
   renderTenMinuteHistory();
 });
+// Render the locally stored history immediately; do not leave the HTML loading placeholder visible.
+renderTenMinuteHistory();
 function settleTenMinuteForecasts(bars){
   let changed=false;
   for(const item of tenMinuteForecastHistory){
