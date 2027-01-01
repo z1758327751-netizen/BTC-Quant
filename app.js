@@ -17,42 +17,28 @@ async function fetchJson(url, timeoutMs=10000){
 function showConnection(provider){ $("connection").textContent = "行情已更新 · "+provider; }
 
 async function loadTicker(){
-  const providers = [
-    async ()=>{
-      const d=await fetchJson("https://api.kraken.com/0/public/Ticker?pair=XBTUSD");
-      if(d.error?.length) throw new Error("Kraken: "+d.error.join(", "));
-      const key=Object.keys(d.result||{})[0], t=d.result?.[key];
-      if(!t) throw new Error("Kraken 返回数据无效");
-      const last=Number(t.c?.[0]), open=Number(t.o);
-      if(!Number.isFinite(last)||!Number.isFinite(open)||last<=0||open<=0) throw new Error("Kraken 价格字段无效");
-      return {last,pct:(last-open)/open*100,high:Number(t.h?.[1]),low:Number(t.l?.[1]),name:"Kraken"};
-    },
-    async ()=>{
-      const d=await fetchJson("https://api.exchange.coinbase.com/products/BTC-USD/stats");
-      const last=Number(d.last), open=Number(d.open);
-      if(!Number.isFinite(last)||!Number.isFinite(open)||last<=0||open<=0) throw new Error("Coinbase 返回数据无效");
-      return {last,pct:(last-open)/open*100,high:Number(d.high),low:Number(d.low),name:"Coinbase 备用"};
-    },
-    async ()=>{
-      const d=await fetchJson("https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT");
-      const last=Number(d.lastPrice);
-      if(!Number.isFinite(last)||last<=0) throw new Error("Binance 返回数据无效");
-      return {last,pct:Number(d.priceChangePercent),high:Number(d.highPrice),low:Number(d.lowPrice),name:"Binance 备用"};
-    }
+  const urls=[
+    "https://api.binance.com/api/v3/ticker/24hr?symbol=BTCUSDT",
+    "https://data-api.binance.vision/api/v3/ticker/24hr?symbol=BTCUSDT"
   ];
   let errors=[];
-  for(const get of providers){
+  for(const url of urls){
     try{
-      const d=await get(); lastPrice=d.last;
-      $("price").textContent="$"+fmt(d.last);
-      $("change").textContent=(d.pct>=0?"+":"")+d.pct.toFixed(2)+"% · 24小时变化";
-      $("change").style.color=d.pct>=0?"#75e3bf":"#ff9ca8";
-      $("high").textContent="$"+fmt(d.high); $("low").textContent="$"+fmt(d.low);
-      showConnection(d.name); return;
+      const d=await fetchJson(url,10000);
+      const last=Number(d.lastPrice), pct=Number(d.priceChangePercent);
+      const high=Number(d.highPrice), low=Number(d.lowPrice);
+      if(![last,pct,high,low].every(Number.isFinite)||last<=0)throw new Error("Binance行情字段无效");
+      lastPrice=last;
+      $("price").textContent="$"+fmt(last);
+      $("change").textContent=(pct>=0?"+":"")+pct.toFixed(2)+"% · 24小时变化";
+      $("change").style.color=pct>=0?"#75e3bf":"#ff9ca8";
+      $("high").textContent="$"+fmt(high); $("low").textContent="$"+fmt(low);
+      showConnection(url.includes("data-api")?"Binance 公共备用节点":"Binance");
+      return;
     }catch(e){errors.push(e.name==="AbortError"?"请求超时":e.message||"网络错误");}
   }
-  $("connection").textContent="行情连接失败（主备接口均不可用）";
-  $("change").textContent="请检查网络后刷新；原因："+errors.join("；");
+  $("connection").textContent="Binance 行情连接失败";
+  $("change").textContent="币安主备节点均不可用："+errors.join("；");
 }
 
 function aggregateOHLC(rows, minutes){
@@ -80,24 +66,6 @@ function aggregateThreeMinute(rows){
   }
   return [...groups.values()].sort((a,b)=>a.time-b.time).slice(-60);
 }
-async function getKrakenCandles(){
-  const minutes=interval==="5m"?5:1;
-  const d=await fetchJson("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval="+minutes);
-  if(d.error?.length) throw new Error("Kraken: "+d.error.join(", "));
-  const key=Object.keys(d.result||{}).find(k=>k!=="last"), rows=d.result?.[key];
-  if(!Array.isArray(rows)||rows.length<30) throw new Error("Kraken K线数据不足");
-  const normalized=rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
-  if(interval==="10m")return aggregateOHLC(normalized.map(x=>({time:x.time,open:x.close,high:x.close,low:x.close,close:x.close})),10).slice(-60);
-  return interval==="3m"?aggregateThreeMinute(normalized.map(x=>[x.time,0,0,0,x.close])):normalized.slice(-60);
-}
-async function getCoinbaseCandles(){
-  const granularity=interval==="5m"?300:60;
-  const rows=await fetchJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity="+granularity);
-  if(!Array.isArray(rows)||rows.length<30) throw new Error("Coinbase K线数据不足");
-  const normalized=rows.map(x=>({time:Number(x[0]),close:Number(x[4])})).sort((a,b)=>a.time-b.time);
-  if(interval==="10m")return aggregateOHLC(normalized.map(x=>({time:x.time,open:x.close,high:x.close,low:x.close,close:x.close})),10).slice(-60);
-  return interval==="3m"?aggregateThreeMinute(rows):normalized.slice(-60);
-}
 async function getBinanceCandles(){
   const sourceInterval=interval==="10m"?"1m":interval;
   const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600");
@@ -106,20 +74,17 @@ async function getBinanceCandles(){
   return interval==="10m"?aggregateOHLC(normalized,10).slice(-60):normalized.slice(-60);
 }
 async function loadCandles(){
-  $("signalTitle").textContent="正在分析K线…";
-  const providers=[getKrakenCandles,getCoinbaseCandles,getBinanceCandles];
-  let errors=[];
-  for(let i=0;i<providers.length;i++){
-    try{
-      candles=await providers[i]();
-      $("samples").textContent=candles.length; analyze();
-      if(i===0) showConnection("Kraken"); else showConnection(i===1?"Coinbase 备用":"Binance 备用");
-      return;
-    }catch(e){errors.push(e.name==="AbortError"?"请求超时":e.message||"网络错误");}
+  $("signalTitle").textContent="正在分析币安K线…";
+  try{
+    candles=await getBinanceCandles();
+    $("samples").textContent=candles.length;
+    analyze();
+    showConnection("Binance BTCUSDT");
+  }catch(e){
+    $("signal").textContent="观望"; $("signal").className="signal wait";
+    $("signalTitle").textContent="暂时无法取得币安K线";
+    $("signalReason").textContent="Binance 主接口请求失败："+(e.message||"网络错误")+"。不会切换到其他交易所或使用虚构数据。";
   }
-  $("signal").textContent="观望"; $("signal").className="signal wait";
-  $("signalTitle").textContent="暂时无法取得K线";
-  $("signalReason").textContent="主备接口均连接失败："+errors.join("；")+"。不会使用虚构价格生成信号。";
 }
 function avg(a){return a.reduce((s,v)=>s+v,0)/a.length}
 function analyze(){
@@ -151,31 +116,19 @@ async function loadTenMinuteForecast(){
   }
   const sources=[
     async()=>{
-      const rows=await fetchJson("https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",7000);
-      if(!Array.isArray(rows)||rows.length<12)throw new Error("Binance Vision数据不足");
-      return rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
-    },
-    async()=>{
       const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",7000);
       if(!Array.isArray(rows)||rows.length<12)throw new Error("Binance数据不足");
       return rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
     },
     async()=>{
-      const d=await fetchJson("https://api.kraken.com/0/public/OHLC?pair=XBTUSD&interval=1",7000);
-      if(d.error?.length)throw new Error(d.error.join(", "));
-      const key=Object.keys(d.result||{}).find(k=>k!=="last"), rows=d.result?.[key];
-      if(!Array.isArray(rows)||rows.length<12)throw new Error("Kraken数据不足");
-      return rows.map(x=>({time:Number(x[0])*1000,close:Number(x[4])}));
-    },
-    async()=>{
-      const rows=await fetchJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60",7000);
-      if(!Array.isArray(rows)||rows.length<12)throw new Error("Coinbase数据不足");
-      return rows.map(x=>({time:Number(x[0])*1000,close:Number(x[4])})).sort((a,b)=>a.time-b.time);
+      const rows=await fetchJson("https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",7000);
+      if(!Array.isArray(rows)||rows.length<12)throw new Error("Binance备用节点数据不足");
+      return rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
     }
   ];
   if(!points){
     for(let i=0;i<sources.length;i++){
-      try{points=await sources[i]();sourceName=["Binance Vision","Binance","Kraken","Coinbase"][i];break;}
+      try{points=await sources[i]();sourceName=["Binance","Binance 公共备用节点"][i];break;}
       catch(e){errors.push((e.name==="AbortError"?"超时":e.message||"连接失败"));}
     }
   }
@@ -267,9 +220,10 @@ async function loadBinanceChart(nextInterval){
   if(binanceReconnectTimer){clearTimeout(binanceReconnectTimer);binanceReconnectTimer=null;}
   chartLastCandleTime=null;
   setBinanceChartStatus("加载币安历史数据…");
+  const sourceInterval=nextInterval==="10m"?"1m":nextInterval;
   const urls=[
-    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+nextInterval+"&limit=300",
-    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+nextInterval+"&limit=300"
+    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600"
   ];
   let rows=null, errors=[];
   for(const url of urls){
@@ -281,14 +235,16 @@ async function loadBinanceChart(nextInterval){
   }
   if(chartInterval!==nextInterval)return;
   if(rows){
-    const candles=rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}))
+    let chartCandles=rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}))
       .filter(x=>Number.isFinite(x.time)&&[x.open,x.high,x.low,x.close].every(Number.isFinite));
-    binanceCandleSeries.setData(candles);
-    if(candles.length){
-      chartLastCandleTime=candles[candles.length-1].time;
-      window.__btc10mCurrent=nextInterval==="10m"?{...candles[candles.length-1]}:null;
-      chartPrice.textContent="$"+fmt(candles[candles.length-1].close);
-      chartMeta.textContent="历史数据 "+candles.length+" 根 · "+nextInterval+" · 等待实时推送";
+    if(nextInterval==="10m")chartCandles=aggregateOHLC(chartCandles,10).slice(-60);
+    else chartCandles=chartCandles.slice(-300);
+    binanceCandleSeries.setData(chartCandles);
+    if(chartCandles.length){
+      chartLastCandleTime=chartCandles[chartCandles.length-1].time;
+      window.__btc10mCurrent=nextInterval==="10m"?{...chartCandles[chartCandles.length-1]}:null;
+      chartPrice.textContent="$"+fmt(chartCandles[chartCandles.length-1].close);
+      chartMeta.textContent="历史数据 "+chartCandles.length+" 根 · "+nextInterval+" · 等待实时推送";
       binanceChart.timeScale().fitContent();
     }
   }else{
