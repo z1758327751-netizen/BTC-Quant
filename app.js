@@ -297,34 +297,36 @@ function recordTenMinuteForecast(item){
   saveTenMinuteHistory();renderTenMinuteHistory();renderTenMinuteSignalMarker();
 }
 async function loadTenMinuteForecast(){
-  const requestVersion=++tenMinuteRequestVersion;
   const badge=$("tenMinSignal"), title=$("tenMinTitle"), reason=$("tenMinReason"), updated=$("tenMinUpdated");
   const details=$("tenMinIndicators");
+  // Prevent overlapping polls from invalidating the active request.
   if(!badge||!title||!reason||!updated||tenMinuteLoading)return;
   tenMinuteLoading=true;
+  const requestVersion=++tenMinuteRequestVersion;
   title.textContent="正在获取币安1分钟K线…";
   let rows=null,sourceName="",errors=[];
-  const urls=[
-    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=1000",
-    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=1000"
-  ];
-  for(let i=0;i<urls.length;i++){
-    try{
-      const data=await fetchJson(urls[i],12000);
-      if(!Array.isArray(data)||data.length<240)throw new Error("最近4小时1分钟K线不足240根");
-      rows=data;sourceName=i===0?"Binance公共数据节点":"Binance主节点";break;
-    }catch(e){errors.push(e.message||"请求失败");}
-  }
-  if(requestVersion!==tenMinuteRequestVersion)return;
   try{
+    const urls=[
+      "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=1000",
+      "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=1000"
+    ];
+    for(let i=0;i<urls.length;i++){
+      try{
+        const data=await fetchJson(urls[i],12000);
+        if(!Array.isArray(data)||data.length<240)throw new Error("最近4小时1分钟K线不足240根");
+        rows=data;sourceName=i===0?"Binance公共数据节点":"Binance主节点";break;
+      }catch(e){errors.push(e.message||"请求失败");}
+    }
+    if(requestVersion!==tenMinuteRequestVersion)return;
     if(!rows)throw new Error(errors.join("；")||"没有可用行情数据");
     const bars=rows.map(x=>({time:Number(x[0]),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4]),volume:Number(x[5]),closeTime:Number(x[6])}))
       .filter(x=>x.time+60000<=Date.now()&&[x.time,x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)&&x.close>0)
       .sort((a,b)=>a.time-b.time);
+    // Settle existing forecasts even when a gap blocks creation of a new signal.
+    settleTenMinuteForecasts(bars);
     if(bars.length<240)throw new Error("最近4小时已收盘1分钟K线不足240根，暂不输出方向");
     const windowBars=bars.slice(-240);
     for(let i=1;i<windowBars.length;i++)if(windowBars[i].time-windowBars[i-1].time!==60000)throw new Error("最近4小时K线存在时间缺口，已暂停预测，避免用不完整数据误判");
-    settleTenMinuteForecasts(bars);
     const closes=windowBars.map(x=>x.close),last=windowBars.at(-1);
     const e9=emaSeries(closes,9),e21=emaSeries(closes,21),e50=emaSeries(closes,50);
     const macd=macdValues(closes),rsi=rsiValue(closes,14);
@@ -379,13 +381,13 @@ async function loadTenMinuteForecast(){
       details.innerHTML=rowsHtml.map(x=>"<div class='indicator-item'><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");
     }
     updated.textContent="Binance · 最近4小时240根连续已收盘1分钟K线 · 每根只记录一次 · 10分钟后核验 · "+new Date().toLocaleTimeString("zh-CN");
-    tenMinuteLoading=false;
   }catch(e){
     if(requestVersion!==tenMinuteRequestVersion)return;
     badge.textContent="观望";badge.className="signal wait";title.textContent="数据不足，暂不输出方向";
     reason=e.message||"指标计算失败";tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();
     if(details)details.innerHTML="";
     updated.textContent="暂停生成新记录 · 数据恢复后自动重试";
+  }finally{
     tenMinuteLoading=false;
   }
 }
