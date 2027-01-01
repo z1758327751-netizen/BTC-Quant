@@ -134,8 +134,8 @@ async function getBinanceCandles(requestedInterval){
   const targetCount=lookbackHours*60/intervalMinutes;
   const sourceStep=sourceInterval==="1m"?60:sourceInterval==="3m"?180:sourceInterval==="5m"?300:60;
   const urls=[
-    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
-    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600"
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=1000",
+    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=1000"
   ];
   let rows=null, errors=[];
   for(const url of urls){
@@ -455,8 +455,8 @@ async function loadBinanceChart(nextInterval){
   setBinanceChartStatus("加载币安历史数据…");
   const sourceInterval=nextInterval==="10m"?"1m":nextInterval;
   const urls=[
-    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
-    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600"
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=1000",
+    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=1000"
   ];
   let rows=null, errors=[];
   for(const url of urls){
@@ -470,7 +470,8 @@ async function loadBinanceChart(nextInterval){
   if(rows){
     let chartCandles=rows.map(x=>({time:Math.floor(Number(x[0])/1000),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}))
       .filter(x=>Number.isFinite(x.time)&&[x.open,x.high,x.low,x.close].every(Number.isFinite));
-    if(nextInterval==="10m")chartCandles=aggregateOHLC(chartCandles,10).slice(-60);
+    if(nextInterval==="10m")chartCandles=aggregateOHLC(chartCandles,10).slice(-72);
+    else if(nextInterval==="5m")chartCandles=chartCandles.slice(-96);
     else chartCandles=chartCandles.slice(-300);
     binanceCandleSeries.setData(chartCandles);
     if(chartCandles.length){
