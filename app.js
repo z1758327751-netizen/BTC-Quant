@@ -55,6 +55,22 @@ async function loadTicker(){
   $("change").textContent="请检查网络后刷新；原因："+errors.join("；");
 }
 
+function aggregateOHLC(rows, minutes){
+  const buckets=new Map(), span=minutes*60;
+  for(const row of rows){
+    const time=Number(row.time), bucket=Math.floor(time/span)*span;
+    if(!Number.isFinite(time))continue;
+    const item={time:bucket,open:Number(row.open),high:Number(row.high),low:Number(row.low),close:Number(row.close)};
+    if(!buckets.has(bucket))buckets.set(bucket,item);
+    else{
+      const current=buckets.get(bucket);
+      current.high=Math.max(current.high,item.high);
+      current.low=Math.min(current.low,item.low);
+      current.close=item.close;
+    }
+  }
+  return [...buckets.values()].sort((a,b)=>a.time-b.time);
+}
 function aggregateThreeMinute(rows){
   const groups=new Map();
   for(const row of rows){
@@ -71,6 +87,7 @@ async function getKrakenCandles(){
   const key=Object.keys(d.result||{}).find(k=>k!=="last"), rows=d.result?.[key];
   if(!Array.isArray(rows)||rows.length<30) throw new Error("Kraken K线数据不足");
   const normalized=rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
+  if(interval==="10m")return aggregateOHLC(normalized.map(x=>({time:x.time,open:x.close,high:x.close,low:x.close,close:x.close})),10).slice(-60);
   return interval==="3m"?aggregateThreeMinute(normalized.map(x=>[x.time,0,0,0,x.close])):normalized.slice(-60);
 }
 async function getCoinbaseCandles(){
@@ -78,12 +95,14 @@ async function getCoinbaseCandles(){
   const rows=await fetchJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity="+granularity);
   if(!Array.isArray(rows)||rows.length<30) throw new Error("Coinbase K线数据不足");
   const normalized=rows.map(x=>({time:Number(x[0]),close:Number(x[4])})).sort((a,b)=>a.time-b.time);
+  if(interval==="10m")return aggregateOHLC(normalized.map(x=>({time:x.time,open:x.close,high:x.close,low:x.close,close:x.close})),10).slice(-60);
   return interval==="3m"?aggregateThreeMinute(rows):normalized.slice(-60);
 }
 async function getBinanceCandles(){
-  const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+interval+"&limit=60");
+  const sourceInterval=interval==="10m"?"1m":interval;\n  const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600");
   if(!Array.isArray(rows)||rows.length<30) throw new Error("Binance K线数据不足");
-  return rows.map(x=>({time:Number(x[0])/1000,close:Number(x[4])}));
+  const normalized=rows.map(x=>({time:Number(x[0])/1000,open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}));
+  return interval==="10m"?aggregateOHLC(normalized,10).slice(-60):normalized.slice(-60);
 }
 async function loadCandles(){
   $("signalTitle").textContent="正在分析K线…";
@@ -240,7 +259,7 @@ async function loadBinanceChart(nextInterval){
 }
 function connectBinanceKline(nextInterval){
   if(chartInterval!==nextInterval)return;
-  const stream="btcusdt@kline_"+nextInterval;
+  const stream="btcusdt@kline_"+(nextInterval==="10m"?"1m":nextInterval);
   const endpoints=[
     "wss://stream.binance.com:9443/ws/"+stream,
     "wss://stream.binance.com:443/ws/"+stream,
@@ -262,10 +281,25 @@ function connectBinanceKline(nextInterval){
     try{
       const message=JSON.parse(event.data), k=message.k;
       if(!k)return;
-      const candle={time:Math.floor(Number(k.t)/1000),open:Number(k.o),high:Number(k.h),low:Number(k.l),close:Number(k.c)};
-      if(![candle.time,candle.open,candle.high,candle.low,candle.close].every(Number.isFinite))return;
+      const minuteCandle={time:Math.floor(Number(k.t)/1000),open:Number(k.o),high:Number(k.h),low:Number(k.l),close:Number(k.c)};
+      if(![minuteCandle.time,minuteCandle.open,minuteCandle.high,minuteCandle.low,minuteCandle.close].every(Number.isFinite))return;
+      let candle=minuteCandle;
+      if(nextInterval==="10m"){
+        const bucket=Math.floor(minuteCandle.time/600)*600;
+        const prior=binanceCandleSeries;
+        if(chartLastCandleTime===bucket){
+          const existing=window.__btc10mCurrent||{time:bucket,open:minuteCandle.open,high:minuteCandle.high,low:minuteCandle.low,close:minuteCandle.close};
+          existing.high=Math.max(existing.high,minuteCandle.high);
+          existing.low=Math.min(existing.low,minuteCandle.low);
+          existing.close=minuteCandle.close;
+          candle=existing;
+        }else{
+          candle={time:bucket,open:minuteCandle.open,high:minuteCandle.high,low:minuteCandle.low,close:minuteCandle.close};
+        }
+        window.__btc10mCurrent=candle;
+        chartLastCandleTime=bucket;
+      }else{chartLastCandleTime=minuteCandle.time;}
       binanceCandleSeries.update(candle);
-      chartLastCandleTime=candle.time;
       chartPrice.textContent="$"+fmt(candle.close);
       chartMeta.textContent="Binance 实时推送 · "+nextInterval+" · "+(k.x?"本根已收盘":"当前K线形成中")+" · "+new Date().toLocaleTimeString("zh-CN");
     }catch(e){}
