@@ -129,6 +129,9 @@ function aggregateThreeMinute(rows){
 async function getBinanceCandles(requestedInterval){
   const selectedInterval=requestedInterval||interval;
   const sourceInterval=selectedInterval==="10m"?"1m":selectedInterval;
+  const intervalMinutes=selectedInterval==="10m"?10:selectedInterval==="5m"?5:selectedInterval==="3m"?3:1;
+  const targetCount=240/intervalMinutes;
+  const sourceStep=sourceInterval==="1m"?60:sourceInterval==="3m"?180:sourceInterval==="5m"?300:60;
   const urls=[
     "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600",
     "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval="+sourceInterval+"&limit=600"
@@ -137,16 +140,25 @@ async function getBinanceCandles(requestedInterval){
   for(const url of urls){
     try{
       const data=await fetchJson(url,10000);
-      if(!Array.isArray(data)||data.length<30)throw new Error("K线数据不足");
+      if(!Array.isArray(data)||data.length<targetCount)throw new Error("最近4小时K线数据不足");
       rows=data;break;
     }catch(e){errors.push(url.includes("data-api")?"公共备用节点："+(e.message||"失败"):"主节点："+(e.message||"失败"));}
   }
   if(!rows)throw new Error(errors.join("；")||"Binance 主备K线接口均不可用");
-  const normalized=rows.map(x=>({time:Number(x[0])/1000,open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}));
-  const intervalMs=selectedInterval==="10m"?600000:selectedInterval==="5m"?300000:selectedInterval==="3m"?180000:60000;
-  const closed=normalized.filter(x=>x.time*1000+intervalMs<=Date.now());
-  const complete=selectedInterval==="10m"?aggregateOHLC(closed,10).filter(x=>x.time*1000+600000<=Date.now()):closed;
-  return complete.slice(-60);
+  const normalized=rows.map(x=>({time:Number(x[0])/1000,open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),close:Number(x[4])}))
+    .filter(x=>[x.time,x.open,x.high,x.low,x.close].every(Number.isFinite));
+  const sourceMs=sourceStep*1000;
+  const closed=normalized.filter(x=>x.time*1000+sourceMs<=Date.now()).sort((a,b)=>a.time-b.time);
+  let complete=selectedInterval==="10m"?aggregateOHLC(closed,10).filter(x=>x.time*1000+600000<=Date.now()):closed;
+  complete=complete.slice(-targetCount);
+  if(complete.length!==targetCount)throw new Error("最近4小时已收盘K线不足"+targetCount+"根，暂不分析");
+  const expectedStep=intervalMinutes*60;
+  for(let i=1;i<complete.length;i++){
+    if(complete[i].time-complete[i-1].time!==expectedStep){
+      throw new Error("最近4小时K线存在时间缺口，已暂停本周期分析");
+    }
+  }
+  return complete;
 }
 let candleRequestVersion=0;
 async function loadCandles(){
