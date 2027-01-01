@@ -150,70 +150,120 @@ function analyze(){
   $("signalTitle").textContent=title; $("signalReason").textContent=reason;
 }
 
-// 10-minute outlook: heuristic vote from 1m closes, not a guaranteed price prediction.
+// Multi-indicator 10-minute outlook, calculated only from closed 1m candles.
+function emaSeries(values, period){
+  const out=[]; const k=2/(period+1); let prev=null;
+  for(let i=0;i<values.length;i++){
+    prev=prev===null?values[i]:values[i]*k+prev*(1-k); out.push(prev);
+  }
+  return out;
+}
+function average(values){return values.reduce((a,b)=>a+b,0)/values.length;}
+function stddev(values){
+  const m=average(values); return Math.sqrt(average(values.map(x=>(x-m)**2)));
+}
+function rsiValue(closes, period=14){
+  let gain=0,loss=0;
+  for(let i=closes.length-period;i<closes.length;i++){
+    const d=closes[i]-closes[i-1]; if(d>0)gain+=d;else loss-=d;
+  }
+  if(loss===0)return 100;
+  const rs=(gain/period)/(loss/period);return 100-100/(1+rs);
+}
+function macdValues(closes){
+  const e12=emaSeries(closes,12),e26=emaSeries(closes,26);
+  const line=closes.map((_,i)=>e12[i]-e26[i]);
+  const signal=emaSeries(line,9);
+  return {line:line.at(-1),signal:signal.at(-1),hist:line.at(-1)-signal.at(-1),prevHist:line.at(-2)-signal.at(-2)};
+}
 async function loadTenMinuteForecast(){
   const badge=$("tenMinSignal"), title=$("tenMinTitle"), reason=$("tenMinReason"), updated=$("tenMinUpdated");
+  const details=$("tenMinIndicators");
   if(!badge||!title||!reason||!updated)return;
-  title.textContent="正在获取实时K线…";
-  let points=null, sourceName="", errors=[];
-  // Reuse the page's already-loaded 1m candles first. This avoids a second
-  // independent API request failing while the chart/feed is already working.
-  if(interval==="1m" && Array.isArray(candles) && candles.length>=12){
-    const cached=candles.filter(x=>Number.isFinite(Number(x.time))&&Number.isFinite(Number(x.close))&&Number(x.close)>0);
-    if(cached.length>=12){
-      points=cached.map(x=>({time:Number(x.time)*1000,close:Number(x.close)}));
-      sourceName="页面实时K线缓存";
-    }
-  }
-  const sources=[
-    async()=>{
-      const rows=await fetchJson("https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",7000);
-      if(!Array.isArray(rows)||rows.length<12)throw new Error("Binance公共数据节点数据不足");
-      return rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
-    },
-    async()=>{
-      const rows=await fetchJson("https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=20",7000);
-      if(!Array.isArray(rows)||rows.length<12)throw new Error("Binance主节点数据不足");
-      return rows.map(x=>({time:Number(x[0]),close:Number(x[4])}));
-    }
+  title.textContent="正在计算多指标…";
+  let rows=null,sourceName="",errors=[];
+  const urls=[
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=200",
+    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=200"
   ];
-  if(!points){
-    for(let i=0;i<sources.length;i++){
-      try{points=await sources[i]();sourceName=["Binance","Binance 公共备用节点"][i];break;}
-      catch(e){errors.push((e.name==="AbortError"?"超时":e.message||"连接失败"));}
-    }
+  for(let i=0;i<urls.length;i++){
+    try{
+      const data=await fetchJson(urls[i],10000);
+      if(!Array.isArray(data)||data.length<80)throw new Error("历史K线不足80根");
+      rows=data;sourceName=i===0?"Binance公共数据节点":"Binance主节点";break;
+    }catch(e){errors.push(e.message||"请求失败");}
   }
   try{
-    if(!points)throw new Error(errors.join("；")||"没有可用行情数据");
-    points=points.filter(x=>Number.isFinite(x.time)&&Number.isFinite(x.close)&&x.close>0).sort((a,b)=>a.time-b.time);
-    const currentMinute=Math.floor(Date.now()/60000)*60000;
-    const c=points.filter(x=>x.time<currentMinute).slice(-15).map(x=>x.close);
-    if(c.length<12)throw new Error("已收盘K线不足12根，请等待数据更新");
-    const now=c[c.length-1], fiveAgo=c[c.length-6], tenAgo=c[c.length-11];
-    const mom5=(now/fiveAgo-1)*100, mom10=(now/tenAgo-1)*100;
-    const shortAvg=avg(c.slice(-3)), priorAvg=avg(c.slice(-6,-3)), baseAvg=avg(c.slice(-10,-3));
-    const votes=[mom5>0.025?1:mom5< -0.025?-1:0,mom10>0.04?1:mom10< -0.04?-1:0,shortAvg>priorAvg?1:shortAvg<priorAvg?-1:0,shortAvg>baseAvg?1:shortAvg<baseAvg?-1:0];
-    const score=votes.reduce((a,b)=>a+b,0);
-    badge.className="signal wait";
-    tenMinuteMarkerSide=score>=3?"long":score<=-3?"short":"wait";
-    renderTenMinuteSignalMarker();
-    if(score>=3){
-      badge.textContent="偏涨";badge.className="signal up";title.textContent="未来10分钟：上涨倾向";
-      reason="最近5分钟 "+mom5.toFixed(3)+"%，最近10分钟 "+mom10.toFixed(3)+"%；动量指标多数向上。";
-    }else if(score<=-3){
-      badge.textContent="偏跌";badge.className="signal down";title.textContent="未来10分钟：下跌倾向";
-      reason="最近5分钟 "+mom5.toFixed(3)+"%，最近10分钟 "+mom10.toFixed(3)+"%；动量指标多数向下。";
-    }else{
-      badge.textContent="观望";title.textContent="未来10分钟：方向不明确";
-      reason="最近5分钟 "+mom5.toFixed(3)+"%，最近10分钟 "+mom10.toFixed(3)+"%；多空信号不一致。";
+    if(!rows)throw new Error(errors.join("；")||"没有可用行情数据");
+    const nowMinute=Math.floor(Date.now()/60000)*60000;
+    const bars=rows.map(x=>({
+      time:Number(x[0]),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),
+      close:Number(x[4]),volume:Number(x[5]),closeTime:Number(x[6])
+    })).filter(x=>x.time<nowMinute&&[x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)&&x.close>0)
+      .sort((a,b)=>a.time-b.time).slice(-180);
+    if(bars.length<80)throw new Error("已收盘K线不足80根，暂不输出方向");
+    const closes=bars.map(x=>x.close), last=bars.at(-1), prev=bars.at(-2);
+    const e9=emaSeries(closes,9),e21=emaSeries(closes,21),e50=emaSeries(closes,50);
+    const macd=macdValues(closes),rsi=rsiValue(closes,14);
+    const recent=bars.slice(-20),volAvg=average(recent.slice(0,-1).map(x=>x.volume));
+    const volRatio=volAvg>0?last.volume/volAvg:0;
+    const typical=recent.map(x=>(x.high+x.low+x.close)/3);
+    const vwap=recent.reduce((sum,x,i)=>sum+typical[i]*x.volume,0)/
+      Math.max(1,recent.reduce((sum,x)=>sum+x.volume,0));
+    const bbSlice=closes.slice(-20),bbMid=average(bbSlice),bbStd=stddev(bbSlice);
+    const bbUpper=bbMid+2*bbStd,bbLower=bbMid-2*bbStd;
+    const tr=bars.slice(-14).map((x,i)=>{
+      const prior=bars[bars.length-14+i-1]||x;
+      return Math.max(x.high-x.low,Math.abs(x.high-prior.close),Math.abs(x.low-prior.close));
+    });
+    const atr=average(tr),atrPct=atr/last.close*100;
+    const momentum5=(last.close/bars.at(-6).close-1)*100;
+    const momentum10=(last.close/bars.at(-11).close-1)*100;
+
+    // Weighted, capped votes. Correlated indicators are grouped to avoid double counting.
+    const trend=last.close>e9.at(-1)&&e9.at(-1)>e21.at(-1)&&e21.at(-1)>e50.at(-1)?2:
+      last.close<e9.at(-1)&&e9.at(-1)<e21.at(-1)&&e21.at(-1)<e50.at(-1)?-2:0;
+    const macdVote=macd.hist>0&&macd.hist>macd.prevHist&&macd.line>macd.signal?2:
+      macd.hist<0&&macd.hist<macd.prevHist&&macd.line<macd.signal?-2:0;
+    const rsiVote=rsi>=52&&rsi<=68?1:rsi<=48&&rsi>=32?-1:0;
+    const volumeVote=volRatio>=1.2?(last.close>last.open?1:last.close<last.open?-1:0):0;
+    const vwapVote=last.close>vwap?1:last.close<vwap?-1:0;
+    const bbVote=last.close>bbMid&&last.close<bbUpper?1:last.close<bbMid&&last.close>bbLower?-1:0;
+    const momentumVote=momentum5>0.025&&momentum10>0.04?1:
+      momentum5< -0.025&&momentum10< -0.04?-1:0;
+    const score=trend+macdVote+rsiVote+volumeVote+vwapVote+bbVote+momentumVote;
+    const maxScore=9;
+    const strongLong=score>=6&&trend>0&&macdVote>0&&volumeVote>=0&&rsi<72;
+    const strongShort=score<=-6&&trend<0&&macdVote<0&&volumeVote<=0&&rsi>28;
+    let side="wait",label="观望",headline="多指标尚未形成一致方向";
+    if(strongLong){side="long";label="偏涨";headline="多指标共振：上涨倾向";}
+    else if(strongShort){side="short";label="偏跌";headline="多指标共振：下跌倾向";}
+    tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
+    badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");
+    title.textContent=headline;
+    reason="综合评分 "+score+"/"+maxScore+"（负分偏空）；EMA趋势 "+trend+
+      "，MACD "+macdVote+"，RSI "+rsi.toFixed(1)+"，量能 "+volRatio.toFixed(2)+
+      "倍，VWAP "+(vwapVote>0?"上方":vwapVote<0?"下方":"附近")+"。"+
+      (atrPct>0.45?"当前波动偏高，信号需谨慎。":"");
+    if(details){
+      const rowsHtml=[
+        ["EMA 9/21/50",trend>0?"多头排列":trend<0?"空头排列":"未形成趋势"],
+        ["MACD",macd.hist>0?"柱体为正": "柱体为负"],
+        ["RSI(14)",rsi.toFixed(1)],
+        ["成交量/20均量",volRatio.toFixed(2)+"倍"],
+        ["VWAP",last.close>vwap?"价格在上方":"价格在下方"],
+        ["布林带(20,2)",last.close>bbUpper?"突破上轨":last.close<bbLower?"跌破下轨":last.close>bbMid?"中轨上方":"中轨下方"],
+        ["ATR(14)",atrPct.toFixed(3)+"%"],
+        ["5/10分钟动量",momentum5.toFixed(3)+"% / "+momentum10.toFixed(3)+"%"]
+      ];
+      details.innerHTML=rowsHtml.map(x=>"<div class='indicator-item'><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");
     }
-    updated.textContent="数据源："+sourceName+" · "+c.length+"根已收盘1分钟K线 · 更新："+new Date().toLocaleTimeString("zh-CN")+" · 仅为技术倾向";
+    updated.textContent="数据源："+sourceName+" · "+bars.length+"根已收盘1分钟K线 · 更新："+new Date().toLocaleTimeString("zh-CN")+" · 评分不是胜率";
   }catch(e){
-    badge.textContent="暂不可用";badge.className="signal wait";
-    title.textContent="10分钟方向暂无法判断";
-    reason="当前没有足够的实时1分钟K线："+(e.message||"行情接口连接失败");
-    tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();
-    updated.textContent="每分钟自动重试 · 不使用虚构数据";
+    badge.textContent="观望";badge.className="signal wait";title.textContent="数据不足，暂不发出交易方向";
+    reason=e.message||"指标计算失败";tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();
+    if(details)details.innerHTML="";
+    updated.textContent="每分钟自动重试 · 不使用未收盘K线";
   }
 }
 
