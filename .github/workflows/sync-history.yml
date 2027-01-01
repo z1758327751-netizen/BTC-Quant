@@ -90,6 +90,40 @@ jobs:
                   time.sleep(0.15)
               return rows
           
+          def download_month_via_okx(month):
+              # Independent public exchange fallback when Binance blocks the runner
+              # or has not published the latest monthly archive yet.
+              begin, finish = month_bounds(month)
+              start_ms = int(begin.timestamp() * 1000)
+              end_ms = int(finish.timestamp() * 1000) - 1
+              cursor = end_ms
+              rows = []
+              while cursor >= start_ms:
+                  params = urllib.parse.urlencode({
+                      "instId": "BTC-USDT", "bar": "1m", "after": cursor, "limit": 100
+                  })
+                  url = "https://www.okx.com/api/v5/market/history-candles?" + params
+                  request = urllib.request.Request(url, headers={"User-Agent": "BTC-Quant-history-sync/1.0"})
+                  with urllib.request.urlopen(request, timeout=60) as response:
+                      payload = json.loads(response.read().decode("utf-8"))
+                  if payload.get("code") != "0":
+                      raise RuntimeError(f"OKX API error for {month}: {payload}")
+                  batch = payload.get("data", [])
+                  if not batch:
+                      break
+                  oldest = min(int(item[0]) for item in batch)
+                  for item in batch:
+                      ts = int(item[0])
+                      if start_ms <= ts <= end_ms:
+                          # Keep the common OHLCV columns; OKX does not expose Binance trade/taker fields.
+                          rows.append([str(ts), item[1], item[2], item[3], item[4], item[5],
+                                       str(ts + 59999), item[7], "0", "0", "0", "0"])
+                  if oldest <= start_ms or oldest >= cursor:
+                      break
+                  cursor = oldest - 1
+                  time.sleep(0.12)
+              return rows
+          
           def month_bounds(month):
               start = datetime.strptime(month, "%Y-%m").replace(tzinfo=timezone.utc)
               if start.month == 12:
@@ -103,10 +137,15 @@ jobs:
               try:
                   month_rows = download_monthly_archive(month)
                   source = "Binance public monthly archive"
-              except Exception as exc:
-                  print(f"Monthly archive unavailable for {month}: {exc}; using paginated public API", flush=True)
-                  month_rows = download_month_via_api(month)
-                  source = "Binance public API fallback"
+              except Exception as archive_exc:
+                  print(f"Monthly archive unavailable for {month}: {archive_exc}; trying Binance API", flush=True)
+                  try:
+                      month_rows = download_month_via_api(month)
+                      source = "Binance public API fallback"
+                  except Exception as binance_exc:
+                      print(f"Binance API unavailable for {month}: {binance_exc}; trying OKX public history", flush=True)
+                      month_rows = download_month_via_okx(month)
+                      source = "OKX BTC-USDT public history fallback"
               month_rows = [row for row in month_rows if len(row) >= 12]
               # Binance archives may encode timestamps in microseconds; normalize to milliseconds.
               for row in month_rows:
@@ -141,7 +180,7 @@ jobs:
           
           first_ms, last_ms = int(ordered[0][0]), int(ordered[-1][0])
           manifest = {
-              "symbol": symbol, "interval": "1m", "source": "Binance public archives with API fallback",
+              "symbol": symbol, "interval": "1m", "source": "Binance public archives/API; OKX public BTC-USDT history used only when Binance is unavailable",
               "months": months, "rows": len(ordered),
               "first_open_time_utc": datetime.fromtimestamp(first_ms / 1000, timezone.utc).isoformat(),
               "last_open_time_utc": datetime.fromtimestamp(last_ms / 1000, timezone.utc).isoformat(),
