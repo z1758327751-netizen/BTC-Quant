@@ -54,7 +54,7 @@ function connectBinanceTickerStream(){
     let socket;
     try{socket=new WebSocket(endpoints[index%endpoints.length]);binanceTickerSocket=socket;}
     catch(e){index++;binanceTickerReconnect=setTimeout(connect,3000);return;}
-    socket.onopen=()=>{index=0;};
+    socket.onopen=()=>{index=0;showConnection("Binance 实时行情已连接，等待数据");};
     socket.onmessage=(event)=>{
       if(binanceTickerSocket!==socket)return;
       try{
@@ -74,6 +74,7 @@ function connectBinanceTickerStream(){
     socket.onclose=()=>{
       if(binanceTickerSocket===socket)binanceTickerSocket=null;
       index++;
+      showConnection("Binance 实时行情断开，正在重连");
       clearTimeout(binanceTickerReconnect);
       binanceTickerReconnect=setTimeout(connect,Math.min(15000,2000*index));
     };
@@ -130,7 +131,6 @@ async function loadCandles(){
     candles=await getBinanceCandles();
     $("samples").textContent=candles.length;
     analyze();
-    showConnection("Binance BTCUSDT");
   }catch(e){
     $("signal").textContent="观望"; $("signal").className="signal wait";
     $("signalTitle").textContent="暂时无法取得币安K线";
