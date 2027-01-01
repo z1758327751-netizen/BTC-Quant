@@ -183,13 +183,13 @@ async function loadTenMinuteForecast(){
   title.textContent="正在计算多指标…";
   let rows=null,sourceName="",errors=[];
   const urls=[
-    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=200",
-    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=200"
+    "https://data-api.binance.vision/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=300",
+    "https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1m&limit=300"
   ];
   for(let i=0;i<urls.length;i++){
     try{
       const data=await fetchJson(urls[i],10000);
-      if(!Array.isArray(data)||data.length<80)throw new Error("历史K线不足80根");
+      if(!Array.isArray(data)||data.length<240)throw new Error("最近4小时1分钟K线不足240根");
       rows=data;sourceName=i===0?"Binance公共数据节点":"Binance主节点";break;
     }catch(e){errors.push(e.message||"请求失败");}
   }
@@ -200,8 +200,8 @@ async function loadTenMinuteForecast(){
       time:Number(x[0]),open:Number(x[1]),high:Number(x[2]),low:Number(x[3]),
       close:Number(x[4]),volume:Number(x[5]),closeTime:Number(x[6])
     })).filter(x=>x.time<nowMinute&&[x.open,x.high,x.low,x.close,x.volume].every(Number.isFinite)&&x.close>0)
-      .sort((a,b)=>a.time-b.time).slice(-180);
-    if(bars.length<80)throw new Error("已收盘K线不足80根，暂不输出方向");
+      .sort((a,b)=>a.time-b.time).slice(-240);
+    if(bars.length<240)throw new Error("最近4小时已收盘1分钟K线不足240根，暂不输出方向");
     const closes=bars.map(x=>x.close), last=bars.at(-1), prev=bars.at(-2);
     const e9=emaSeries(closes,9),e21=emaSeries(closes,21),e50=emaSeries(closes,50);
     const macd=macdValues(closes),rsi=rsiValue(closes,14);
@@ -258,12 +258,12 @@ async function loadTenMinuteForecast(){
       ];
       details.innerHTML=rowsHtml.map(x=>"<div class='indicator-item'><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");
     }
-    updated.textContent="数据源："+sourceName+" · "+bars.length+"根已收盘1分钟K线 · 更新："+new Date().toLocaleTimeString("zh-CN")+" · 评分不是胜率";
+    updated.textContent="数据源："+sourceName+" · 最近4小时 "+bars.length+"根已收盘1分钟K线 · 更新："+new Date().toLocaleTimeString("zh-CN")+" · 评分不是胜率";
   }catch(e){
     badge.textContent="观望";badge.className="signal wait";title.textContent="数据不足，暂不发出交易方向";
     reason=e.message||"指标计算失败";tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();
     if(details)details.innerHTML="";
-    updated.textContent="每分钟自动重试 · 不使用未收盘K线";
+    updated.textContent="每分钟自动重试 · 需要完整240根已收盘1分钟K线，不使用未收盘K线";
   }
 }
 
