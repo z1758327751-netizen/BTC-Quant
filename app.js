@@ -265,7 +265,7 @@ function setPriceEntryWait(why){
   title.textContent="暂不满足反转确认条件";reason.textContent=why;
   updated.textContent="仅观察，不自动下单 · 使用已收盘1分钟K线";
 }
-function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zValue){
+function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zValue, scoreValue){
   const badge=$("entrySignal"), title=$("entryTitle"), reason=$("entryReason"), updated=$("entryUpdated");
   if(!badge||!title||!reason||!updated)return;
   const wait=setPriceEntryWait;
@@ -278,29 +278,33 @@ function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zV
   // and lost money when loosened. The only entry shape with a positive
   // gross mean was a stretched price (|z|>=2 vs 20m mean) plus the first
   // reversal candle. Still only ~+0.9bp gross, i.e. below spot fees.
-  const stretchedDown=zValue<=-2&&last.close>last.open;
-  const stretchedUp=zValue>=2&&last.close<last.open;
+  // Event-contract calibration (80% payout, breakeven win rate 55.6%):
+  // reversal candle alone won 56.4% directionally in-sample; requiring
+  // |score|>=6 as well won 58.1% (n=896, ~5/day), EV +4.67 per 100 stake.
+  // In-sample subset, still needs out-of-sample validation.
+  const stretchedDown=zValue<=-2&&last.close>last.open&&scoreValue<=-6;
+  const stretchedUp=zValue>=2&&last.close<last.open&&scoreValue>=6;
   if(!stretchedDown&&!stretchedUp){
-    wait("价格偏离20分钟均值 "+zValue.toFixed(2)+"σ；需要偏离达到2σ且出现反向收盘K线，才提示反转观察。");
+    wait("当前偏离 "+zValue.toFixed(2)+"σ、状态评分 "+scoreValue+"；需要偏离达到2σ、评分达到±6且出现反向收盘K线，才提示事件合约观察。");
     return;
   }
   const side=stretchedDown?"long":"short";
   const invalidation=side==="long"?last.low-atrValue*0.5:last.high+atrValue*0.5;
-  badge.textContent=side==="long"?"反转确认：模拟反弹观察":"反转确认：模拟回落观察";
+  badge.textContent=side==="long"?"事件合约：买涨观察":"事件合约：买跌观察";
   badge.className="signal "+(side==="long"?"up":"down");
   title.textContent=(side==="long"?"超卖后首根阳线":"超买后首根阴线")+" · 参考价 $"+fmt(last.close);
-  reason.textContent="价格偏离20分钟均值 "+zValue.toFixed(2)+"σ 后出现反向收盘。参考失效位 $"+fmt(invalidation)+"（"+(side==="long"?"跌破":"升破")+"则反转假设不成立）；回测毛边际小于现货手续费，仅供模拟观察。";
+  reason.textContent="偏离 "+zValue.toFixed(2)+"σ、评分 "+scoreValue+" 后出现反向收盘。回测方向胜率58.1%（样本内），80%赔付下每押100期望+4.67；参考失效位 $"+fmt(invalidation)+"。边际薄且未经样本外验证，控制单笔仓位。";
   updated.textContent="触发时间 "+new Date(last.time+60000).toLocaleTimeString("zh-CN")+" · 基于已收盘1分钟K线；数据延迟超过3分钟自动失效。";
 }
 
 let tenMinuteRequestVersion=0;
 let tenMinuteLoading=false;
 let tenMinuteForecastHistory=[];
-// v2 key: pre-2027-01-02 records used the opposite signal meaning
-// (long=bullish trend) and must not mix with exhaustion observations.
-// Old records are left untouched under the old key.
-try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistoryV2")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-500);}catch(e){tenMinuteForecastHistory=[];}
-function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistoryV2",JSON.stringify(tenMinuteForecastHistory.slice(-500)));}catch(e){}}
+// v3 key: records only the event-contract entry combo (reversal candle
+// + |z|>=2 + |score|>=6) and settles by direction for 80% payout stats.
+// Older keys (trend signals, exhaustion observations) are left untouched.
+try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistoryV3")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-500);}catch(e){tenMinuteForecastHistory=[];}
+function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistoryV3",JSON.stringify(tenMinuteForecastHistory.slice(-500)));}catch(e){}}
 let historyPage=0;
 function renderTenMinuteHistory(){
   const el=$("tenMinHistory");if(!el)return;
@@ -308,14 +312,14 @@ function renderTenMinuteHistory(){
   historyPage=Math.min(historyPage,totalPages-1);
   const sorted=tenMinuteForecastHistory.slice().reverse();
   const items=sorted.slice(historyPage*10,historyPage*10+10);
-  const settled=tenMinuteForecastHistory.filter(x=>(x.side==="long"||x.side==="short")&&(x.outcome==="up"||x.outcome==="down"));
+  const settled=tenMinuteForecastHistory.filter(x=>(x.side==="long"||x.side==="short")&&(x.outcome==="up"||x.outcome==="down"||x.outcome==="flat"));
   const hits=settled.filter(x=>x.correct).length;
   const rate=settled.length?(hits/settled.length*100).toFixed(1)+"%":"暂无";
-  const dirReturns=settled.filter(x=>Number.isFinite(x.returnPct)).map(x=>(x.side==="long"?x.returnPct:-x.returnPct)*100);
-  const avgBps=dirReturns.length?(dirReturns.reduce((a,b)=>a+b,0)/dirReturns.length):null;
-  el.innerHTML="<div class='history-summary'>已结算反转观察 "+settled.length+" 条 · 命中率 "+rate+(avgBps===null?"":" · 平均方向收益 "+(avgBps>=0?"+":"")+avgBps.toFixed(2)+"bp（未扣手续费）")+" · 每10分钟至多记录一条</div>"+
+  // Event contract at 80% payout: win +80, lose -100 per 100 stake.
+  const ev=settled.length?(hits*80-(settled.length-hits)*100)/settled.length:null;
+  el.innerHTML="<div class='history-summary'>已结算事件合约信号 "+settled.length+" 条 · 方向胜率 "+rate+"（80%赔付平衡线55.6%）"+(ev===null?"":" · 每押100期望 "+(ev>=0?"+":"")+ev.toFixed(2))+" · 每10分钟至多记录一条</div>"+
     (items.length?items.map(x=>{
-      const side=x.side==="long"?"反弹观察":x.side==="short"?"回落观察":"观望";
+      const side=x.side==="long"?"买涨观察":x.side==="short"?"买跌观察":"观望";
       const result=x.outcome==="up"?"现货10分钟后上涨":x.outcome==="down"?"现货10分钟后下跌":x.outcome==="flat"?"现货10分钟后近乎持平":x.outcome==="unverified"?"数据缺口，无法核验":"等待10分钟现货核验";
       const verdict=x.correct===true?" · 命中":x.correct===false?" · 未命中":"";
       return "<div class='history-row'><span>"+new Date(x.signalTime).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})+"</span><b class='"+(x.side==="long"?"history-up":x.side==="short"?"history-down":"")+"'>"+side+"</b><span>$"+fmt(x.entryPrice)+"</span><span>"+result+verdict+"</span></div>";
@@ -348,7 +352,7 @@ function settleTenMinuteForecasts(bars){
       const pct=(Number(target.close)/entryPrice-1)*100;
       item.returnPct=pct;
       item.outcome=Math.abs(pct)<0.01?"flat":pct>0?"up":"down";
-      item.correct=item.side==="long"?item.outcome==="up":item.side==="short"?item.outcome==="down":null;
+      item.correct=item.side==="long"?pct>0:item.side==="short"?pct<0:null; // event contract: flat counts as a loss
       item.settledAt=Number(target.closeTime)||targetBarTime+60000;
       changed=true;
     }else if(latestClosedTime>=targetBarTime){
@@ -429,7 +433,7 @@ async function loadTenMinuteForecast(){
     const momentumVote=momentum5>0.025&&momentum10>0.04?1:momentum5< -0.025&&momentum10< -0.04?-1:0;
     const score=trend+macdVote+rsiVote+volumeVote+vwapVote+bbVote+momentumVote;
     const z20=bbStd>0?(last.close-bbMid)/bbStd:0;
-    renderPriceEntryOpportunity(windowBars,atr,atrPct,atrExtreme,z20);
+    renderPriceEntryOpportunity(windowBars,atr,atrPct,atrExtreme,z20,score);
     const positiveVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v>0).length;
     const negativeVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v<0).length;
     // Backtest (2026-07..12, 264,960 bars): using this score trend-
@@ -447,7 +451,12 @@ async function loadTenMinuteForecast(){
     else if(score>=4){label="指标偏多";headline="短线指标偏多，但未到极端，不作方向预测";}
     else if(score<=-4){label="指标偏空";headline="短线指标偏空，但未到极端，不作方向预测";}
     const signalTime=last.time+60000;
-    recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side,score,atrPct,createdAt:Date.now(),outcome:null,correct:null});
+    // History tracks the tradable event-contract combo, not the broader
+    // exhaustion observation shown above (53.9% win rate, negative EV at
+    // 80% payout).
+    const entrySide=!atrExtreme&&z20<=-2&&last.close>last.open&&score<=-6?"long":
+      !atrExtreme&&z20>=2&&last.close<last.open&&score>=6?"short":"wait";
+    recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side:entrySide,score,atrPct,createdAt:Date.now(),outcome:null,correct:null});
     tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
     badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");
     title.textContent=headline;
