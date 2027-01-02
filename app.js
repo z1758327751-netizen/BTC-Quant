@@ -279,13 +279,14 @@ function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zV
   // gross mean was a stretched price (|z|>=2 vs 20m mean) plus the first
   // reversal candle. Still only ~+0.9bp gross, i.e. below spot fees.
   // Event-contract calibration (80% payout, breakeven win rate 55.6%):
-  // reversal candle alone won 56.4% directionally in-sample; requiring
-  // |score|>=6 as well won 58.1% (n=896, ~5/day), EV +4.67 per 100 stake.
+  // |z|>=2 + reversal candle + |score|>=5 won 57.8% directionally
+  // in-sample (n=1630, ~9/day), EV +4.02 per 100 stake. Relaxing z below
+  // 2 dropped win rate under breakeven at every score threshold.
   // In-sample subset, still needs out-of-sample validation.
-  const stretchedDown=zValue<=-2&&last.close>last.open&&scoreValue<=-6;
-  const stretchedUp=zValue>=2&&last.close<last.open&&scoreValue>=6;
+  const stretchedDown=zValue<=-2&&last.close>last.open&&scoreValue<=-5;
+  const stretchedUp=zValue>=2&&last.close<last.open&&scoreValue>=5;
   if(!stretchedDown&&!stretchedUp){
-    wait("当前偏离 "+zValue.toFixed(2)+"σ、状态评分 "+scoreValue+"；需要偏离达到2σ、评分达到±6且出现反向收盘K线，才提示事件合约观察。");
+    wait("当前偏离 "+zValue.toFixed(2)+"σ、状态评分 "+scoreValue+"；需要偏离达到2σ、评分达到±5且出现反向收盘K线，才提示事件合约观察。");
     return;
   }
   const side=stretchedDown?"long":"short";
@@ -293,18 +294,18 @@ function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zV
   badge.textContent=side==="long"?"事件合约：买涨观察":"事件合约：买跌观察";
   badge.className="signal "+(side==="long"?"up":"down");
   title.textContent=(side==="long"?"超卖后首根阳线":"超买后首根阴线")+" · 参考价 $"+fmt(last.close);
-  reason.textContent="偏离 "+zValue.toFixed(2)+"σ、评分 "+scoreValue+" 后出现反向收盘。回测方向胜率58.1%（样本内），80%赔付下每押100期望+4.67；参考失效位 $"+fmt(invalidation)+"。边际薄且未经样本外验证，控制单笔仓位。";
+  reason.textContent="偏离 "+zValue.toFixed(2)+"σ、评分 "+scoreValue+" 后出现反向收盘。回测方向胜率57.8%（样本内，约9次/天），80%赔付下每押100期望+4.02；参考失效位 $"+fmt(invalidation)+"。边际薄且未经样本外验证，控制单笔仓位。";
   updated.textContent="触发时间 "+new Date(last.time+60000).toLocaleTimeString("zh-CN")+" · 基于已收盘1分钟K线；数据延迟超过3分钟自动失效。";
 }
 
 let tenMinuteRequestVersion=0;
 let tenMinuteLoading=false;
 let tenMinuteForecastHistory=[];
-// v3 key: records only the event-contract entry combo (reversal candle
-// + |z|>=2 + |score|>=6) and settles by direction for 80% payout stats.
+// v4 key: records only the event-contract entry combo (reversal candle
+// + |z|>=2 + |score|>=5) and settles by direction for 80% payout stats.
 // Older keys (trend signals, exhaustion observations) are left untouched.
-try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistoryV3")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-500);}catch(e){tenMinuteForecastHistory=[];}
-function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistoryV3",JSON.stringify(tenMinuteForecastHistory.slice(-500)));}catch(e){}}
+try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistoryV4")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-500);}catch(e){tenMinuteForecastHistory=[];}
+function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistoryV4",JSON.stringify(tenMinuteForecastHistory.slice(-500)));}catch(e){}}
 let historyPage=0;
 function renderTenMinuteHistory(){
   const el=$("tenMinHistory");if(!el)return;
@@ -454,8 +455,8 @@ async function loadTenMinuteForecast(){
     // History tracks the tradable event-contract combo, not the broader
     // exhaustion observation shown above (53.9% win rate, negative EV at
     // 80% payout).
-    const entrySide=!atrExtreme&&z20<=-2&&last.close>last.open&&score<=-6?"long":
-      !atrExtreme&&z20>=2&&last.close<last.open&&score>=6?"short":"wait";
+    const entrySide=!atrExtreme&&z20<=-2&&last.close>last.open&&score<=-5?"long":
+      !atrExtreme&&z20>=2&&last.close<last.open&&score>=5?"short":"wait";
     recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side:entrySide,score,atrPct,createdAt:Date.now(),outcome:null,correct:null});
     tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
     badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");

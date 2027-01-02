@@ -6,14 +6,14 @@ A mobile-first BTC market research and paper-trading dashboard.
 - BTC/USDT market snapshot and candlestick data (Binance spot, closed 1m candles for signals)
 - 1, 3, 5 and 10 minute chart / moving-average state views (descriptive, not predictive)
 - Short-term state score (EMA trend, MACD, RSI, volume, VWAP, Bollinger, momentum)
-- Exhaustion observation: only when the state score is extreme (|score| >= 6) and
+- Exhaustion observation: only when the state score is extreme (|score| >= 5) and
   price is stretched >= 1.5 sigma from its 20m mean, the dashboard observes a
   mean-reversion move over the next 10 minutes and settles it afterwards
 - Event-contract entry observation: |z| >= 2 vs the 20m mean plus a
-  reversal candle and an extreme state score (|score| >= 6), with a
+  reversal candle and an extreme state score (|score| >= 5), with a
   reference invalidation level. History records only this combo and
   settles it by direction at an assumed 80% payout (breakeven win rate
-  55.6%; in-sample direction win rate 58.1%, n=896)
+  55.6%; in-sample direction win rate 57.8%, n=1630, about 9/day)
 - Paper-trading only; no exchange account connection and no automatic orders
 
 ## Backtest note (2026-07 to 2026-12, 264,960 1m bars in `data/`)
