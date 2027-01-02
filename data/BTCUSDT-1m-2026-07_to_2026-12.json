@@ -11,8 +11,40 @@
     "2026-12"
   ],
   "rows": 264960,
+  "monthly_sources": {
+    "2026-07": {
+      "exchange": "Binance",
+      "source": "Binance public monthly archive",
+      "rows": 44640
+    },
+    "2026-08": {
+      "exchange": "Binance",
+      "source": "Binance public monthly archive",
+      "rows": 44640
+    },
+    "2026-09": {
+      "exchange": "Binance",
+      "source": "Binance public monthly archive",
+      "rows": 43200
+    },
+    "2026-10": {
+      "exchange": "Binance",
+      "source": "Binance public monthly archive",
+      "rows": 44640
+    },
+    "2026-11": {
+      "exchange": "Binance",
+      "source": "Binance public monthly archive",
+      "rows": 43200
+    },
+    "2026-12": {
+      "exchange": "OKX",
+      "source": "OKX BTC-USDT public history fallback",
+      "rows": 44640
+    }
+  },
   "first_open_time_utc": "2026-07-01T00:00:00+00:00",
   "last_open_time_utc": "2026-12-31T23:59:00+00:00",
   "file": "data/BTCUSDT-1m-2026-07_to_2026-12.csv.gz",
   "format": "gzip-compressed CSV"
-}\n
+}
