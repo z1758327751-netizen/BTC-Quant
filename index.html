@@ -40,6 +40,13 @@
       <p class="muted small" id="entryUpdated">只使用已收盘的Binance 1分钟K线；提示不代表自动下单。</p>
     </section>
 
+    <section class="panel signal-panel" style="margin-top:12px">
+      <div class="signal-top"><span class="muted">30分钟事件合约信号 · 同一触发 · 80%赔付口径</span><span class="signal wait" id="entry30Signal">等待价格</span></div>
+      <p class="signal-title" id="entry30Title">等待价格拉伸与反转确认</p>
+      <p class="muted" id="entry30Reason">与10分钟信号同一触发条件，按30分钟到期结算；全年回测胜率55.1%，低于80%赔付平衡线55.6%，仅供观察对比。</p>
+      <p class="muted small" id="entry30Updated">只使用已收盘的Binance 1分钟K线；提示不代表自动下单。</p>
+    </section>
+
     <section class="section-head"><h2>周期分析</h2><span class="muted">状态描述 · 非方向预测</span></section>
     <nav class="tabs" aria-label="K线周期">
       <button class="tab active" data-interval="1m">1分钟</button>
@@ -55,6 +62,7 @@
       <div class="chart-foot">数据源：Binance 公共现货行情 · 当前K线实时更新 · 非交易指令</div>
       <div class="chart-foot">图表标记：绿色↑偏涨，红色↓偏跌；同一根K线内多次预测会合并计数。历史预测保存在本机浏览器。</div>
       <div id="tenMinHistory" class="ten-minute-history" aria-live="polite"><div class="history-empty">正在读取本机历史预测…</div></div>
+      <div id="thirtyMinHistory" class="ten-minute-history" aria-live="polite"></div>
     </section>
 
     <section class="panel signal-panel">
@@ -102,6 +110,6 @@
       });
     }
   </script>
-  <script src="app.js?v=20270102-48"></script>
+  <script src="app.js?v=20270102-49"></script>
 </body>
 </html>
