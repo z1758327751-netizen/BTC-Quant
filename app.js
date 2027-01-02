@@ -117,15 +117,6 @@ function aggregateOHLC(rows, minutes){
   }
   return [...buckets.values()].sort((a,b)=>a.time-b.time);
 }
-function aggregateThreeMinute(rows){
-  const groups=new Map();
-  for(const row of rows){
-    const bucket=Math.floor(Number(row[0])/180)*180;
-    if(!groups.has(bucket)) groups.set(bucket,{time:bucket,close:Number(row[4])});
-    else groups.get(bucket).close=Number(row[4]);
-  }
-  return [...groups.values()].sort((a,b)=>a.time-b.time).slice(-60);
-}
 async function fetchBinanceKlineHistory(sourceInterval,targetCount,timeoutMs=12000){
   const stepMs=(sourceInterval==="1m"?60:sourceInterval==="3m"?180:sourceInterval==="5m"?300:60)*1000;
   const urls=[
@@ -206,8 +197,8 @@ function analyze(){
   const fast=avg(closes.slice(-7)),slow=avg(closes.slice(-25)),prevFast=avg(closes.slice(-14,-7));
   $("fastMa").textContent=fmt(fast); $("slowMa").textContent=fmt(slow); $("samples").textContent=closes.length;
   let label="观望",cls="wait",title="暂不满足入场条件",reason="均线方向不够明确，保持观望。";
-  if(fast>slow && fast>prevFast){label="偏看涨";cls="up";title="短期动量偏强";reason="短期均线高于长期均线且继续上行；这不是胜率保证。"}
-  else if(fast<slow && fast<prevFast){label="偏看跌";cls="down";title="短期动量偏弱";reason="短期均线低于长期均线且继续下行；这不是胜率保证。"}
+  if(fast>slow && fast>prevFast){label="偏看涨";cls="up";title="短期动量偏强";reason="短期均线高于长期均线，且高于7根K线前的短期均线；这不是胜率保证。"}
+  else if(fast<slow && fast<prevFast){label="偏看跌";cls="down";title="短期动量偏弱";reason="短期均线低于长期均线，且低于7根K线前的短期均线；这不是胜率保证。"}
   $("signal").textContent=label; $("signal").className="signal "+cls;
   $("signalTitle").textContent=title; $("signalReason").textContent=reason;
 }
@@ -229,6 +220,7 @@ function rsiValue(closes, period=14){
   for(let i=closes.length-period;i<closes.length;i++){
     const d=closes[i]-closes[i-1]; if(d>0)gain+=d;else loss-=d;
   }
+  if(gain===0&&loss===0)return 50;
   if(loss===0)return 100;
   const rs=(gain/period)/(loss/period);return 100-100/(1+rs);
 }
@@ -238,18 +230,46 @@ function macdValues(closes){
   const signal=emaSeries(line,9);
   return {line:line.at(-1),signal:signal.at(-1),hist:line.at(-1)-signal.at(-1),prevHist:line.at(-2)-signal.at(-2)};
 }
-function renderPriceEntryOpportunity(bars, e9Series, e21Series, atrValue, volRatioValue, momentum5Value, atrPctValue){
+// ATR as % of price, judged against its own recent distribution instead of a
+// fixed percentage: a 1m ATR is normally ~0.03%-0.1% of price, so fixed
+// thresholds like 1.5%/2% would practically never trigger.
+function atrStats(bars){
+  const trs=[];
+  for(let i=1;i<bars.length;i++){
+    const x=bars[i], prior=bars[i-1];
+    trs.push(Math.max(x.high-x.low,Math.abs(x.high-prior.close),Math.abs(x.low-prior.close)));
+  }
+  const atrPctSeries=[];
+  for(let i=13;i<trs.length;i++){
+    const atr=average(trs.slice(i-13,i+1));
+    atrPctSeries.push(atr/bars[i+1].close*100);
+  }
+  const atr=average(trs.slice(-14));
+  const atrPct=atr/bars.at(-1).close*100;
+  const sorted=atrPctSeries.slice().sort((a,b)=>a-b);
+  const median=sorted.length?sorted[Math.floor(sorted.length/2)]:atrPct;
+  const percentile=sorted.length?sorted.filter(v=>v<=atrPct).length/sorted.length*100:0;
+  // Extreme only when volatility is both historically high for this window
+  // and materially above its recent median, so a quiet regime's 90th
+  // percentile does not block signals on its own.
+  const extreme=percentile>=90&&median>0&&atrPct>=2*median;
+  return {atr,atrPct,medianAtrPct:median,percentile,extreme};
+}
+function setPriceEntryWait(why){
   const badge=$("entrySignal"), title=$("entryTitle"), reason=$("entryReason"), updated=$("entryUpdated");
   if(!badge||!title||!reason||!updated)return;
-  const wait=(why)=>{
-    badge.textContent="等待价格";badge.className="signal wait";
-    title.textContent="暂不满足价格入场条件";reason.textContent=why;
-    updated.textContent="仅观察，不自动下单 · 使用已收盘1分钟K线";
-  };
+  badge.textContent="等待价格";badge.className="signal wait";
+  title.textContent="暂不满足价格入场条件";reason.textContent=why;
+  updated.textContent="仅观察，不自动下单 · 使用已收盘1分钟K线";
+}
+function renderPriceEntryOpportunity(bars, e9Series, e21Series, atrValue, volRatioValue, momentum5Value, atrPctValue, atrExtreme){
+  const badge=$("entrySignal"), title=$("entryTitle"), reason=$("entryReason"), updated=$("entryUpdated");
+  if(!badge||!title||!reason||!updated)return;
+  const wait=setPriceEntryWait;
   if(!Array.isArray(bars)||bars.length<30||!Number.isFinite(atrValue)||atrValue<=0){wait("K线或波动数据不足，暂不判断。");return;}
   const last=bars.at(-1), now=Date.now();
   if(now-(last.time+60000)>180000){wait("最新已收盘K线超过3分钟，信号已过期。");return;}
-  if(atrPctValue>=1.5){wait("当前短线波动过大（ATR "+atrPctValue.toFixed(3)+"%），避免追单。");return;}
+  if(atrExtreme){wait("当前短线波动显著高于近期常态（ATR "+atrPctValue.toFixed(3)+"%），避免追单。");return;}
   const e9=e9Series.at(-1), e21=e21Series.at(-1);
   const prior=bars.slice(-21,-1);
   const priorHigh=Math.max(...prior.map(x=>x.high)), priorLow=Math.min(...prior.map(x=>x.low));
@@ -371,19 +391,18 @@ async function loadTenMinuteForecast(){
     const windowBars=bars.slice(-240);
     for(let i=1;i<windowBars.length;i++)if(windowBars[i].time-windowBars[i-1].time!==60000)throw new Error("最近4小时K线存在时间缺口，已暂停预测，避免用不完整数据误判");
     const closes=windowBars.map(x=>x.close),last=windowBars.at(-1);
+    // Do not record a "forecast" from stale bars: its 10-minute window may
+    // already be partly over, which would corrupt settlement statistics.
+    if(Date.now()-(last.time+60000)>120000)throw new Error("最新已收盘K线超过2分钟，数据已过期，暂停生成新预测");
     const e9=emaSeries(closes,9),e21=emaSeries(closes,21),e50=emaSeries(closes,50);
     const macd=macdValues(closes),rsi=rsiValue(closes,14);
-    const recent=windowBars.slice(-20),volAvg=average(recent.slice(0,-1).map(x=>x.volume));
+    const recent=windowBars.slice(-20),volAvg=average(windowBars.slice(-21,-1).map(x=>x.volume));
     const volRatio=volAvg>0?last.volume/volAvg:0;
     const typical=recent.map(x=>(x.high+x.low+x.close)/3);
     const vwap=recent.reduce((sum,x,i)=>sum+typical[i]*x.volume,0)/Math.max(1,recent.reduce((sum,x)=>sum+x.volume,0));
     const bbSlice=closes.slice(-20),bbMid=average(bbSlice),bbStd=stddev(bbSlice);
     const bbUpper=bbMid+2*bbStd,bbLower=bbMid-2*bbStd;
-    const tr=windowBars.slice(-14).map((x,i)=>{
-      const prior=windowBars[windowBars.length-14+i-1]||x;
-      return Math.max(x.high-x.low,Math.abs(x.high-prior.close),Math.abs(x.low-prior.close));
-    });
-    const atr=average(tr),atrPct=atr/last.close*100;
+    const {atr,atrPct,percentile:atrPercentile,extreme:atrExtreme}=atrStats(windowBars);
     const momentum5=(last.close/windowBars.at(-6).close-1)*100;
     const momentum10=(last.close/windowBars.at(-11).close-1)*100;
     const trend=last.close>e9.at(-1)&&e9.at(-1)>e21.at(-1)&&e21.at(-1)>e50.at(-1)?2:
@@ -397,12 +416,12 @@ async function loadTenMinuteForecast(){
     const momentumVote=momentum5>0.025&&momentum10>0.04?1:momentum5< -0.025&&momentum10< -0.04?-1:0;
     const score=trend+macdVote+rsiVote+volumeVote+vwapVote+bbVote+momentumVote;
     // Price-based entry opportunity is deliberately independent of the ±4 direction score.
-    renderPriceEntryOpportunity(windowBars,e9,e21,atr,volRatio,momentum5,atrPct);
+    renderPriceEntryOpportunity(windowBars,e9,e21,atr,volRatio,momentum5,atrPct,atrExtreme);
     const positiveVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v>0).length;
     const negativeVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v<0).length;
     // Aggressive observation mode: lower threshold, while retaining agreement and volatility filters.
-    const strongLong=score>=4&&positiveVotes>=3&&rsi<80&&atrPct<2.0;
-    const strongShort=score<=-4&&negativeVotes>=3&&rsi>20&&atrPct<2.0;
+    const strongLong=score>=4&&positiveVotes>=3&&rsi<80&&!atrExtreme;
+    const strongShort=score<=-4&&negativeVotes>=3&&rsi>20&&!atrExtreme;
     let side="wait",label="观望",headline="多空指标分歧，暂时观望";
     if(strongLong){side="long";label="积极观察：偏涨";headline="短线指标偏多（激进观察模式，未经回测）";}
     else if(strongShort){side="short";label="积极观察：偏跌";headline="短线指标偏空（激进观察模式，未经回测）";}
@@ -411,7 +430,7 @@ async function loadTenMinuteForecast(){
     tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
     badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");
     title.textContent=headline;
-    reason="激进观察模式：综合评分 "+score+"/9；偏多指标 "+positiveVotes+"/7，偏空指标 "+negativeVotes+"/7。EMA趋势 "+trend+"，MACD "+macdVote+"，RSI "+rsi.toFixed(1)+"，量能 "+volRatio.toFixed(2)+"倍，VWAP "+(vwapVote>0?"上方":vwapVote<0?"下方":"附近")+"。ATR波动 "+atrPct.toFixed(3)+"%；极端波动或指标分歧时仍观望。";
+    reason="激进观察模式：综合评分 "+score+"/9；偏多指标 "+positiveVotes+"/7，偏空指标 "+negativeVotes+"/7。EMA趋势 "+trend+"，MACD "+macdVote+"，RSI "+rsi.toFixed(1)+"，量能 "+volRatio.toFixed(2)+"倍，VWAP "+(vwapVote>0?"上方":vwapVote<0?"下方":"附近")+"。ATR波动 "+atrPct.toFixed(3)+"%（近4小时第"+Math.round(atrPercentile)+"百分位）；波动显著高于近期常态或指标分歧时仍观望。";
     if(details){
       const rowsHtml=[
         ["EMA 9/21/50",trend>0?"多头排列":trend<0?"空头排列":"未形成趋势"],
@@ -430,6 +449,7 @@ async function loadTenMinuteForecast(){
     if(requestVersion!==tenMinuteRequestVersion)return;
     badge.textContent="观望";badge.className="signal wait";title.textContent="数据不足，暂不输出方向";
     reason=e.message||"指标计算失败";tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();
+    setPriceEntryWait("方向数据暂停更新，价格入场提示同步失效，等待数据恢复。");
     if(details)details.innerHTML="";
     updated.textContent="暂停生成新记录 · 数据恢复后自动重试";
   }finally{
