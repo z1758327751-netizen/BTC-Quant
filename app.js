@@ -296,8 +296,11 @@ function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zV
 let tenMinuteRequestVersion=0;
 let tenMinuteLoading=false;
 let tenMinuteForecastHistory=[];
-try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistory")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-500);}catch(e){tenMinuteForecastHistory=[];}
-function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistory",JSON.stringify(tenMinuteForecastHistory.slice(-500)));}catch(e){}}
+// v2 key: pre-2027-01-02 records used the opposite signal meaning
+// (long=bullish trend) and must not mix with exhaustion observations.
+// Old records are left untouched under the old key.
+try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistoryV2")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-500);}catch(e){tenMinuteForecastHistory=[];}
+function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistoryV2",JSON.stringify(tenMinuteForecastHistory.slice(-500)));}catch(e){}}
 let historyPage=0;
 function renderTenMinuteHistory(){
   const el=$("tenMinHistory");if(!el)return;
