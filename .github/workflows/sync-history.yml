@@ -174,7 +174,7 @@ jobs:
           with open(out_path, "wb") as raw_out:
               with gzip.GzipFile(fileobj=raw_out, mode="wb", mtime=0, compresslevel=9) as gz:
                   text_out = io.TextIOWrapper(gz, encoding="utf-8", newline="")
-                  writer = csv.writer(text_out, lineterm="\n")
+                  writer = csv.writer(text_out, lineterminator="\n")
                   writer.writerow(header)
                   writer.writerows(ordered)
                   text_out.flush()
