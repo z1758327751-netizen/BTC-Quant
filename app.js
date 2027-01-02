@@ -294,9 +294,13 @@ function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zV
   }
   const side=stretchedDown?"long":"short";
   const invalidation=side==="long"?last.low-atrValue*0.5:last.high+atrValue*0.5;
-  // Strong tier: the prior 10-minute move was at least 30bp. Full-year
-  // backtest win rate 57.6% (H1 56.4%, H2 59.1%, ~2.6/day) vs 55.8% base.
-  const strong=Math.abs(momentum10Pct)>=0.30;
+  // Strong tier: prior 10-minute move >=30bp OR the reversal candle has
+  // a long rejection wick (>=50% of its range; hammer / shooting star).
+  // Full-year backtest: 58.3% win (H1 56.7%, H2 60.2%, ~4.4/day) vs
+  // 55.8% base. Wick alone: 59.0% (H1 56.1%, H2 62.4%, ~2.5/day).
+  const candleRange=Math.max(last.high-last.low,1e-9);
+  const rejectionWick=(side==="long"?(Math.min(last.open,last.close)-last.low):(last.high-Math.max(last.open,last.close)))/candleRange;
+  const strong=Math.abs(momentum10Pct)>=0.30||rejectionWick>=0.5;
   badge.textContent=(strong?"强信号 · ":"")+(horizonMin===30?"30分钟事件合约：":"事件合约：")+(side==="long"?"买涨观察":"买跌观察");
   badge.className="signal "+(side==="long"?"up":"down");
   title.textContent=(side==="long"?"超卖后首根阳线":"超买后首根阴线")+" · 参考价 $"+fmt(last.close);
@@ -520,8 +524,11 @@ async function loadTenMinuteForecast(){
     // 80% payout).
     const entrySide=!atrExtreme&&z20<=-2&&last.close>last.open&&score<=-5?"long":
       !atrExtreme&&z20>=2&&last.close<last.open&&score>=5?"short":"wait";
-    recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side:entrySide,score,atrPct,strong:Math.abs(momentum10)>=0.30,createdAt:Date.now(),outcome:null,correct:null});
-    recordThirtyMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+1800000,entryPrice:last.close,side:entrySide,score,atrPct,strong:Math.abs(momentum10)>=0.30,createdAt:Date.now(),outcome:null,correct:null});
+    const candleRange=Math.max(last.high-last.low,1e-9);
+    const rejectionWick=(entrySide==="long"?(Math.min(last.open,last.close)-last.low):(last.high-Math.max(last.open,last.close)))/candleRange;
+    const strongSignal=entrySide!=="wait"&&(Math.abs(momentum10)>=0.30||rejectionWick>=0.5);
+    recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side:entrySide,score,atrPct,strong:strongSignal,createdAt:Date.now(),outcome:null,correct:null});
+    recordThirtyMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+1800000,entryPrice:last.close,side:entrySide,score,atrPct,strong:strongSignal,createdAt:Date.now(),outcome:null,correct:null});
     tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
     if(badge){badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");}
     if(title)title.textContent=headline;
