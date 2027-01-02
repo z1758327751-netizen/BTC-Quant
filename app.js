@@ -196,14 +196,17 @@ function analyze(){
   if(closes.length<30)return;
   const fast=avg(closes.slice(-7)),slow=avg(closes.slice(-25)),prevFast=avg(closes.slice(-14,-7));
   $("fastMa").textContent=fmt(fast); $("slowMa").textContent=fmt(slow); $("samples").textContent=closes.length;
-  let label="观望",cls="wait",title="暂不满足入场条件",reason="均线方向不够明确，保持观望。";
-  if(fast>slow && fast>prevFast){label="偏看涨";cls="up";title="短期动量偏强";reason="短期均线高于长期均线，且高于7根K线前的短期均线；这不是胜率保证。"}
-  else if(fast<slow && fast<prevFast){label="偏看跌";cls="down";title="短期动量偏弱";reason="短期均线低于长期均线，且低于7根K线前的短期均线；这不是胜率保证。"}
+  // Descriptive only: backtest showed MA alignment at 1m scale describes
+  // the move that already happened and does not predict the next 10 minutes.
+  const gapBps=(fast/slow-1)*10000;
+  let label="均线接近",cls="wait",title="短期与长期均线接近",reason="均线间距 "+gapBps.toFixed(1)+"bp，仅描述当前状态，不作方向预测。";
+  if(fast>slow && fast>prevFast){label="均线偏多";cls="up";title="短期均线在长期均线上方";reason="均线间距 +"+gapBps.toFixed(1)+"bp，短期均线高于7根K线前；仅描述已发生的走势，不代表接下来会涨。"}
+  else if(fast<slow && fast<prevFast){label="均线偏空";cls="down";title="短期均线在长期均线下方";reason="均线间距 "+gapBps.toFixed(1)+"bp，短期均线低于7根K线前；仅描述已发生的走势，不代表接下来会跌。"}
   $("signal").textContent=label; $("signal").className="signal "+cls;
   $("signalTitle").textContent=title; $("signalReason").textContent=reason;
 }
 
-// Multi-indicator 10-minute outlook, calculated only from closed 1m candles.
+// Multi-indicator short-term state + exhaustion observation, closed 1m candles only.
 function emaSeries(values, period){
   const out=[]; const k=2/(period+1); let prev=null;
   for(let i=0;i<values.length;i++){
@@ -259,43 +262,42 @@ function setPriceEntryWait(why){
   const badge=$("entrySignal"), title=$("entryTitle"), reason=$("entryReason"), updated=$("entryUpdated");
   if(!badge||!title||!reason||!updated)return;
   badge.textContent="等待价格";badge.className="signal wait";
-  title.textContent="暂不满足价格入场条件";reason.textContent=why;
+  title.textContent="暂不满足反转确认条件";reason.textContent=why;
   updated.textContent="仅观察，不自动下单 · 使用已收盘1分钟K线";
 }
-function renderPriceEntryOpportunity(bars, e9Series, e21Series, atrValue, volRatioValue, momentum5Value, atrPctValue, atrExtreme){
+function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zValue){
   const badge=$("entrySignal"), title=$("entryTitle"), reason=$("entryReason"), updated=$("entryUpdated");
   if(!badge||!title||!reason||!updated)return;
   const wait=setPriceEntryWait;
-  if(!Array.isArray(bars)||bars.length<30||!Number.isFinite(atrValue)||atrValue<=0){wait("K线或波动数据不足，暂不判断。");return;}
+  if(!Array.isArray(bars)||bars.length<30||!Number.isFinite(atrValue)||atrValue<=0||!Number.isFinite(zValue)){wait("K线或波动数据不足，暂不判断。");return;}
   const last=bars.at(-1), now=Date.now();
   if(now-(last.time+60000)>180000){wait("最新已收盘K线超过3分钟，信号已过期。");return;}
-  if(atrExtreme){wait("当前短线波动显著高于近期常态（ATR "+atrPctValue.toFixed(3)+"%），避免追单。");return;}
-  const e9=e9Series.at(-1), e21=e21Series.at(-1);
-  const prior=bars.slice(-21,-1);
-  const priorHigh=Math.max(...prior.map(x=>x.high)), priorLow=Math.min(...prior.map(x=>x.low));
-  const extension=Math.abs(last.close-e21)/atrValue;
-  let side=null, pattern="", why="";
-  const longPullback=e9>e21&&last.low<=e9+atrValue*0.15&&last.close>e9&&last.close>=last.open&&momentum5Value>0.015&&extension<=0.75;
-  const shortReject=e9<e21&&last.high>=e9-atrValue*0.15&&last.close<e9&&last.close<=last.open&&momentum5Value< -0.015&&extension<=0.75;
-  const longBreak=e9>e21&&last.close>priorHigh&&volRatioValue>=1.15&&last.close>last.open&&extension<=1.0;
-  const shortBreak=e9<e21&&last.close<priorLow&&volRatioValue>=1.15&&last.close<last.open&&extension<=1.0;
-  if(longPullback){side="long";pattern="多头回踩企稳";why="EMA9高于EMA21，最新收盘重新站上EMA9，且短线动量转正。";}
-  else if(shortReject){side="short";pattern="空头反弹受阻";why="EMA9低于EMA21，反弹后收盘重新落到EMA9下方，且短线动量转负。";}
-  else if(longBreak){side="long";pattern="放量向上突破";why="收盘突破此前20根已完成K线高点，成交量达到近期均量的1.15倍以上。";}
-  else if(shortBreak){side="short";pattern="放量向下跌破";why="收盘跌破此前20根已完成K线低点，成交量达到近期均量的1.15倍以上。";}
-  if(!side){wait("尚未出现回踩企稳、反弹受阻或有效放量突破；不因方向预测而强行入场。");return;}
-  badge.textContent=side==="long"?"价格满足：模拟看涨机会":"价格满足：模拟看跌机会";
+  if(atrExtreme){wait("当前短线波动显著高于近期常态（ATR "+atrPctValue.toFixed(3)+"%），避免在极端波动中猜反转。");return;}
+  // Backtest (2026-07..12): trend-following entry patterns (pullback /
+  // breakout) had no 10-minute edge; breakouts fired 16 times in 6 months
+  // and lost money when loosened. The only entry shape with a positive
+  // gross mean was a stretched price (|z|>=2 vs 20m mean) plus the first
+  // reversal candle. Still only ~+0.9bp gross, i.e. below spot fees.
+  const stretchedDown=zValue<=-2&&last.close>last.open;
+  const stretchedUp=zValue>=2&&last.close<last.open;
+  if(!stretchedDown&&!stretchedUp){
+    wait("价格偏离20分钟均值 "+zValue.toFixed(2)+"σ；需要偏离达到2σ且出现反向收盘K线，才提示反转观察。");
+    return;
+  }
+  const side=stretchedDown?"long":"short";
+  const invalidation=side==="long"?last.low-atrValue*0.5:last.high+atrValue*0.5;
+  badge.textContent=side==="long"?"反转确认：模拟反弹观察":"反转确认：模拟回落观察";
   badge.className="signal "+(side==="long"?"up":"down");
-  title.textContent=pattern+" · 参考价 $"+fmt(last.close);
-  reason.textContent=why+" 与10分钟方向评分独立；当前方向分数未达标也可出现此提示。";
-  updated.textContent="触发时间 "+new Date(last.time+60000).toLocaleTimeString("zh-CN")+" · 基于已收盘1分钟K线；下一根K线确认后重新评估，数据延迟超过3分钟自动失效。";
+  title.textContent=(side==="long"?"超卖后首根阳线":"超买后首根阴线")+" · 参考价 $"+fmt(last.close);
+  reason.textContent="价格偏离20分钟均值 "+zValue.toFixed(2)+"σ 后出现反向收盘。参考失效位 $"+fmt(invalidation)+"（"+(side==="long"?"跌破":"升破")+"则反转假设不成立）；回测毛边际小于现货手续费，仅供模拟观察。";
+  updated.textContent="触发时间 "+new Date(last.time+60000).toLocaleTimeString("zh-CN")+" · 基于已收盘1分钟K线；数据延迟超过3分钟自动失效。";
 }
 
 let tenMinuteRequestVersion=0;
 let tenMinuteLoading=false;
 let tenMinuteForecastHistory=[];
-try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistory")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-100);}catch(e){tenMinuteForecastHistory=[];}
-function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistory",JSON.stringify(tenMinuteForecastHistory.slice(-100)));}catch(e){}}
+try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistory")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-500);}catch(e){tenMinuteForecastHistory=[];}
+function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistory",JSON.stringify(tenMinuteForecastHistory.slice(-500)));}catch(e){}}
 let historyPage=0;
 function renderTenMinuteHistory(){
   const el=$("tenMinHistory");if(!el)return;
@@ -306,9 +308,11 @@ function renderTenMinuteHistory(){
   const settled=tenMinuteForecastHistory.filter(x=>(x.side==="long"||x.side==="short")&&(x.outcome==="up"||x.outcome==="down"));
   const hits=settled.filter(x=>x.correct).length;
   const rate=settled.length?(hits/settled.length*100).toFixed(1)+"%":"暂无";
-  el.innerHTML="<div class='history-summary'>已结算方向预测 "+settled.length+" 条 · 命中率 "+rate+"（仅统计本机保存记录）</div>"+
+  const dirReturns=settled.filter(x=>Number.isFinite(x.returnPct)).map(x=>(x.side==="long"?x.returnPct:-x.returnPct)*100);
+  const avgBps=dirReturns.length?(dirReturns.reduce((a,b)=>a+b,0)/dirReturns.length):null;
+  el.innerHTML="<div class='history-summary'>已结算反转观察 "+settled.length+" 条 · 命中率 "+rate+(avgBps===null?"":" · 平均方向收益 "+(avgBps>=0?"+":"")+avgBps.toFixed(2)+"bp（未扣手续费）")+" · 每10分钟至多记录一条</div>"+
     (items.length?items.map(x=>{
-      const side=x.side==="long"?"偏涨":x.side==="short"?"偏跌":"观望";
+      const side=x.side==="long"?"反弹观察":x.side==="short"?"回落观察":"观望";
       const result=x.outcome==="up"?"现货10分钟后上涨":x.outcome==="down"?"现货10分钟后下跌":x.outcome==="flat"?"现货10分钟后近乎持平":x.outcome==="unverified"?"数据缺口，无法核验":"等待10分钟现货核验";
       const verdict=x.correct===true?" · 命中":x.correct===false?" · 未命中":"";
       return "<div class='history-row'><span>"+new Date(x.signalTime).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})+"</span><b class='"+(x.side==="long"?"history-up":x.side==="short"?"history-down":"")+"'>"+side+"</b><span>$"+fmt(x.entryPrice)+"</span><span>"+result+verdict+"</span></div>";
@@ -354,9 +358,15 @@ function settleTenMinuteForecasts(bars){
   renderTenMinuteHistory();
 }
 function recordTenMinuteForecast(item){
+  // Only record actual signals, at most one per 10 minutes, so history
+  // statistics are not inflated by overlapping windows and the cap is not
+  // consumed by per-minute "wait" rows.
+  if(item.side!=="long"&&item.side!=="short")return;
   if(tenMinuteForecastHistory.some(x=>x.barTime===item.barTime))return;
+  const lastRecorded=tenMinuteForecastHistory.at(-1);
+  if(lastRecorded&&item.signalTime-lastRecorded.signalTime<600000)return;
   tenMinuteForecastHistory.push(item);
-  tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-100);
+  tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-500);
   saveTenMinuteHistory();renderTenMinuteHistory();renderTenMinuteSignalMarker();
 }
 async function loadTenMinuteForecast(){
@@ -415,22 +425,30 @@ async function loadTenMinuteForecast(){
     const bbVote=last.close>bbMid&&last.close<bbUpper?1:last.close<bbMid&&last.close>bbLower?-1:0;
     const momentumVote=momentum5>0.025&&momentum10>0.04?1:momentum5< -0.025&&momentum10< -0.04?-1:0;
     const score=trend+macdVote+rsiVote+volumeVote+vwapVote+bbVote+momentumVote;
-    // Price-based entry opportunity is deliberately independent of the ±4 direction score.
-    renderPriceEntryOpportunity(windowBars,e9,e21,atr,volRatio,momentum5,atrPct,atrExtreme);
+    const z20=bbStd>0?(last.close-bbMid)/bbStd:0;
+    renderPriceEntryOpportunity(windowBars,atr,atrPct,atrExtreme,z20);
     const positiveVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v>0).length;
     const negativeVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v<0).length;
-    // Aggressive observation mode: lower threshold, while retaining agreement and volatility filters.
-    const strongLong=score>=4&&positiveVotes>=3&&rsi<80&&!atrExtreme;
-    const strongShort=score<=-4&&negativeVotes>=3&&rsi>20&&!atrExtreme;
-    let side="wait",label="观望",headline="多空指标分歧，暂时观望";
-    if(strongLong){side="long";label="积极观察：偏涨";headline="短线指标偏多（激进观察模式，未经回测）";}
-    else if(strongShort){side="short";label="积极观察：偏跌";headline="短线指标偏空（激进观察模式，未经回测）";}
+    // Backtest (2026-07..12, 264,960 bars): using this score trend-
+    // following at a 10-minute horizon was systematically wrong (43.7%
+    // hit rate, -0.23bp mean). The score measures how far price has
+    // already moved; at extremes the next 10 minutes tended to revert.
+    // So the score is now a state description, and a directional
+    // observation is only made at exhaustion: |score|>=6 with price
+    // stretched >=1.5 sigma from its 20m mean, pointing back toward it.
+    const exhaustedUp=score>=6&&z20>=1.5&&!atrExtreme;
+    const exhaustedDown=score<=-6&&z20<=-1.5&&!atrExtreme;
+    let side="wait",label="观望",headline="指标未到极端，暂时观望";
+    if(exhaustedUp){side="short";label="超买：观察回落";headline="短线指标极端偏多且价格拉伸，观察均值回归";}
+    else if(exhaustedDown){side="long";label="超卖：观察反弹";headline="短线指标极端偏空且价格拉伸，观察均值回归";}
+    else if(score>=4){label="指标偏多";headline="短线指标偏多，但未到极端，不作方向预测";}
+    else if(score<=-4){label="指标偏空";headline="短线指标偏空，但未到极端，不作方向预测";}
     const signalTime=last.time+60000;
     recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side,score,atrPct,createdAt:Date.now(),outcome:null,correct:null});
     tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
     badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");
     title.textContent=headline;
-    reason="激进观察模式：综合评分 "+score+"/9；偏多指标 "+positiveVotes+"/7，偏空指标 "+negativeVotes+"/7。EMA趋势 "+trend+"，MACD "+macdVote+"，RSI "+rsi.toFixed(1)+"，量能 "+volRatio.toFixed(2)+"倍，VWAP "+(vwapVote>0?"上方":vwapVote<0?"下方":"附近")+"。ATR波动 "+atrPct.toFixed(3)+"%（近4小时第"+Math.round(atrPercentile)+"百分位）；波动显著高于近期常态或指标分歧时仍观望。";
+    reason="状态评分 "+score+"/9（正=刚刚涨得多，负=刚刚跌得多）；偏多指标 "+positiveVotes+"/7，偏空指标 "+negativeVotes+"/7。价格偏离20分钟均值 "+z20.toFixed(2)+"σ，RSI "+rsi.toFixed(1)+"，量能 "+volRatio.toFixed(2)+"倍。ATR波动 "+atrPct.toFixed(3)+"%（近4小时第"+Math.round(atrPercentile)+"百分位）。回测显示极端状态后10分钟更易反转而非延续；边际小于交易成本，仅供观察。";
     if(details){
       const rowsHtml=[
         ["EMA 9/21/50",trend>0?"多头排列":trend<0?"空头排列":"未形成趋势"],
@@ -440,16 +458,17 @@ async function loadTenMinuteForecast(){
         ["VWAP",last.close>vwap?"价格在上方":"价格在下方"],
         ["布林带(20,2)",last.close>bbUpper?"突破上轨":last.close<bbLower?"跌破下轨":last.close>bbMid?"中轨上方":"中轨下方"],
         ["ATR(14)",atrPct.toFixed(3)+"%"],
+        ["偏离20分钟均值",z20.toFixed(2)+"σ"],
         ["5/10分钟动量",momentum5.toFixed(3)+"% / "+momentum10.toFixed(3)+"%"]
       ];
       details.innerHTML=rowsHtml.map(x=>"<div class='indicator-item'><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");
     }
-    updated.textContent="Binance · 最近4小时240根连续已收盘1分钟K线 · 每根只记录一次 · 10分钟后核验 · "+new Date().toLocaleTimeString("zh-CN");
+    updated.textContent="Binance · 最近4小时240根连续已收盘1分钟K线 · 仅极端状态记录观察 · 10分钟后核验 · "+new Date().toLocaleTimeString("zh-CN");
   }catch(e){
     if(requestVersion!==tenMinuteRequestVersion)return;
     badge.textContent="观望";badge.className="signal wait";title.textContent="数据不足，暂不输出方向";
     reason=e.message||"指标计算失败";tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();
-    setPriceEntryWait("方向数据暂停更新，价格入场提示同步失效，等待数据恢复。");
+    setPriceEntryWait("状态数据暂停更新，反转确认提示同步失效，等待数据恢复。");
     if(details)details.innerHTML="";
     updated.textContent="暂停生成新记录 · 数据恢复后自动重试";
   }finally{

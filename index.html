@@ -26,21 +26,21 @@
     </section>
 
     <section class="panel signal-panel" style="margin-top:16px">
-      <div class="signal-top"><span class="muted">BTC 未来10分钟方向观察 · 未经回测，仅观察</span><span class="signal wait" id="tenMinSignal">分析中</span></div>
-      <p class="signal-title" id="tenMinTitle">正在分析短线动量…</p>
-      <p class="muted" id="tenMinReason">使用最近4小时（240根已收盘1分钟K线）综合判断未来10分钟方向；不构成交易指令。</p>
+      <div class="signal-top"><span class="muted">BTC 短线状态与极端反转观察 · 已回测，仅观察</span><span class="signal wait" id="tenMinSignal">分析中</span></div>
+      <p class="signal-title" id="tenMinTitle">正在分析短线状态…</p>
+      <p class="muted" id="tenMinReason">使用最近4小时（240根已收盘1分钟K线）描述短线状态；只有指标极端且价格拉伸时才提示反转观察，10分钟后核验。不构成交易指令。</p>
       <p class="muted small" id="tenMinUpdated">每分钟自动更新 · 仅供参考</p>
       <div class="indicator-grid" id="tenMinIndicators" aria-live="polite"></div>
     </section>
 
     <section class="panel signal-panel" style="margin-top:12px">
-      <div class="signal-top"><span class="muted">独立价格入场机会 · 模拟观察</span><span class="signal wait" id="entrySignal">等待价格</span></div>
-      <p class="signal-title" id="entryTitle">等待价格形态确认</p>
-      <p class="muted" id="entryReason">与上方10分钟方向评分分开计算；方向未达阈值时，也可能出现价格入场机会。</p>
-      <p class="muted small" id="entryUpdated">只使用已收盘的Binance 1分钟K线；信号不代表自动下单。</p>
+      <div class="signal-top"><span class="muted">反转确认入场观察 · 模拟</span><span class="signal wait" id="entrySignal">等待价格</span></div>
+      <p class="signal-title" id="entryTitle">等待价格拉伸与反转确认</p>
+      <p class="muted" id="entryReason">价格偏离20分钟均值达到2σ且出现反向收盘K线时提示；回测毛边际小于现货手续费，仅供模拟。</p>
+      <p class="muted small" id="entryUpdated">只使用已收盘的Binance 1分钟K线；提示不代表自动下单。</p>
     </section>
 
-    <section class="section-head"><h2>周期分析</h2><span class="muted">规则信号 · 非预测保证</span></section>
+    <section class="section-head"><h2>周期分析</h2><span class="muted">状态描述 · 非方向预测</span></section>
     <nav class="tabs" aria-label="K线周期">
       <button class="tab active" data-interval="1m">1分钟</button>
       <button class="tab" data-interval="3m">3分钟</button>
@@ -58,7 +58,7 @@
     </section>
 
     <section class="panel signal-panel">
-      <div class="signal-top"><span class="muted">当前观察信号</span><span class="signal wait" id="signal">观望</span></div>
+      <div class="signal-top"><span class="muted">均线状态（描述性）</span><span class="signal wait" id="signal">观望</span></div>
       <p class="signal-title" id="signalTitle">正在读取K线</p>
       <p class="muted" id="signalReason">数据加载后显示均线与动量条件。</p>
       <div class="stats">
@@ -102,6 +102,6 @@
       });
     }
   </script>
-  <script src="app.js?v=20270102-43"></script>
+  <script src="app.js?v=20270102-44"></script>
 </body>
 </html>
