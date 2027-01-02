@@ -13,7 +13,7 @@ A mobile-first BTC market research and paper-trading dashboard.
   reversal candle and an extreme state score (|score| >= 5), with a
   reference invalidation level. History records only this combo and
   settles it by direction at an assumed 80% payout (breakeven win rate
-  55.6%; in-sample direction win rate 57.8%, n=1630, about 9/day)
+  55.6%; in-sample direction win rate 55.8% full-year 2026, n=3490; 54.1% in 2026H1 which was not used for tuning)
 - Paper-trading only; no exchange account connection and no automatic orders
 
 ## Backtest note (2026-07 to 2026-12, 264,960 1m bars in `data/`)

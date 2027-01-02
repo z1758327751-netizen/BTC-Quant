@@ -279,8 +279,10 @@ function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zV
   // gross mean was a stretched price (|z|>=2 vs 20m mean) plus the first
   // reversal candle. Still only ~+0.9bp gross, i.e. below spot fees.
   // Event-contract calibration (80% payout, breakeven win rate 55.6%):
-  // |z|>=2 + reversal candle + |score|>=5 won 57.8% directionally
-  // in-sample (n=1630, ~9/day), EV +4.02 per 100 stake. Relaxing z below
+  // |z|>=2 + reversal candle + |score|>=5 won 57.8% directionally in
+  // 2026H2 (tuning period) but only 54.1% in 2026H1, which was not used
+  // for tuning; full-year 55.8% (n=3490) vs 55.6% breakeven at 80%
+  // payout. Relaxing z below
   // 2 dropped win rate under breakeven at every score threshold.
   // In-sample subset, still needs out-of-sample validation.
   const stretchedDown=zValue<=-2&&last.close>last.open&&scoreValue<=-5;
@@ -294,7 +296,7 @@ function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zV
   badge.textContent=side==="long"?"事件合约：买涨观察":"事件合约：买跌观察";
   badge.className="signal "+(side==="long"?"up":"down");
   title.textContent=(side==="long"?"超卖后首根阳线":"超买后首根阴线")+" · 参考价 $"+fmt(last.close);
-  reason.textContent="偏离 "+zValue.toFixed(2)+"σ、评分 "+scoreValue+" 后出现反向收盘。回测方向胜率57.8%（样本内，约9次/天），80%赔付下每押100期望+4.02；参考失效位 $"+fmt(invalidation)+"。边际薄且未经样本外验证，控制单笔仓位。";
+  reason.textContent="偏离 "+zValue.toFixed(2)+"σ、评分 "+scoreValue+" 后出现反向收盘。全年回测方向胜率55.8%（约9.6次/天），80%赔付平衡线55.6%，边际极薄；未参与调参的2026上半年胜率54.1%；参考失效位 $"+fmt(invalidation)+"。边际薄且未经样本外验证，控制单笔仓位。";
   updated.textContent="触发时间 "+new Date(last.time+60000).toLocaleTimeString("zh-CN")+" · 基于已收盘1分钟K线；数据延迟超过3分钟自动失效。";
 }
 
