@@ -265,7 +265,7 @@ function setPriceEntryWait(why,prefix="entry"){
   title.textContent="暂不满足反转确认条件";reason.textContent=why;
   updated.textContent="仅观察，不自动下单 · 使用已收盘1分钟K线";
 }
-function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zValue, scoreValue, horizonMin=10){
+function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zValue, scoreValue, horizonMin=10, momentum10Pct=0){
   const prefix=horizonMin===30?"entry30":"entry";
   const badge=$(prefix+"Signal"), title=$(prefix+"Title"), reason=$(prefix+"Reason"), updated=$(prefix+"Updated");
   if(!badge||!title||!reason||!updated)return;
@@ -294,10 +294,13 @@ function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zV
   }
   const side=stretchedDown?"long":"short";
   const invalidation=side==="long"?last.low-atrValue*0.5:last.high+atrValue*0.5;
-  badge.textContent=(horizonMin===30?"30分钟事件合约：":"事件合约：")+(side==="long"?"买涨观察":"买跌观察");
+  // Strong tier: the prior 10-minute move was at least 30bp. Full-year
+  // backtest win rate 57.6% (H1 56.4%, H2 59.1%, ~2.6/day) vs 55.8% base.
+  const strong=Math.abs(momentum10Pct)>=0.30;
+  badge.textContent=(strong?"强信号 · ":"")+(horizonMin===30?"30分钟事件合约：":"事件合约：")+(side==="long"?"买涨观察":"买跌观察");
   badge.className="signal "+(side==="long"?"up":"down");
   title.textContent=(side==="long"?"超卖后首根阳线":"超买后首根阴线")+" · 参考价 $"+fmt(last.close);
-  reason.textContent="偏离 "+zValue.toFixed(2)+"σ、评分 "+scoreValue+" 后出现反向收盘。"+(horizonMin===30?"30分钟到期全年回测胜率55.1%（约8.8次/天），低于80%赔付平衡线55.6%，期望为负，仅供对比观察。":"全年回测方向胜率55.8%（约9.6次/天），80%赔付平衡线55.6%，边际极薄；未参与调参的2026上半年胜率54.1%。")+"参考失效位 $"+fmt(invalidation)+"。控制单笔仓位。";
+  reason.textContent="偏离 "+zValue.toFixed(2)+"σ、评分 "+scoreValue+"、近10分钟涨跌幅 "+momentum10Pct.toFixed(2)+"% 后出现反向收盘。"+(horizonMin===30?"30分钟到期全年回测胜率55.1%（约8.8次/天），低于80%赔付平衡线55.6%，期望为负，仅供对比观察。":"全年回测方向胜率55.8%（约9.6次/天），80%赔付平衡线55.6%，边际极薄；未参与调参的2026上半年胜率54.1%。")+"参考失效位 $"+fmt(invalidation)+"。控制单笔仓位。";
   updated.textContent="触发时间 "+new Date(last.time+60000).toLocaleTimeString("zh-CN")+" · 基于已收盘1分钟K线；数据延迟超过3分钟自动失效。";
 }
 
@@ -321,9 +324,11 @@ function renderTenMinuteHistory(){
   const rate=settled.length?(hits/settled.length*100).toFixed(1)+"%":"暂无";
   // Event contract at 80% payout: win +80, lose -100 per 100 stake.
   const ev=settled.length?(hits*80-(settled.length-hits)*100)/settled.length:null;
-  el.innerHTML="<div class='history-summary'>已结算事件合约信号 "+settled.length+" 条 · 方向胜率 "+rate+"（80%赔付平衡线55.6%）"+(ev===null?"":" · 每押100期望 "+(ev>=0?"+":"")+ev.toFixed(2))+" · 每10分钟至多记录一条</div>"+
+  const strongSettled=settled.filter(x=>x.strong);
+  const strongRate=strongSettled.length?(strongSettled.filter(x=>x.correct).length/strongSettled.length*100).toFixed(1)+"%":"暂无";
+  el.innerHTML="<div class='history-summary'>已结算事件合约信号 "+settled.length+" 条 · 方向胜率 "+rate+"（80%赔付平衡线55.6%）"+(ev===null?"":" · 每押100期望 "+(ev>=0?"+":"")+ev.toFixed(2))+" · 强信号 "+strongSettled.length+" 条胜率 "+strongRate+" · 每10分钟至多记录一条</div>"+
     (items.length?items.map(x=>{
-      const side=x.side==="long"?"买涨观察":x.side==="short"?"买跌观察":"观望";
+      const side=(x.strong?"强信号·":"")+(x.side==="long"?"买涨观察":x.side==="short"?"买跌观察":"观望");
       const result=x.outcome==="up"?"现货10分钟后上涨":x.outcome==="down"?"现货10分钟后下跌":x.outcome==="flat"?"现货10分钟后近乎持平":x.outcome==="unverified"?"数据缺口，无法核验":"等待10分钟现货核验";
       const verdict=x.correct===true?" · 命中":x.correct===false?" · 未命中":"";
       return "<div class='history-row'><span>"+new Date(x.signalTime).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})+"</span><b class='"+(x.side==="long"?"history-up":x.side==="short"?"history-down":"")+"'>"+side+"</b><span>$"+fmt(x.entryPrice)+"</span><span>"+result+verdict+"</span></div>";
@@ -393,9 +398,11 @@ function renderThirtyMinuteHistory(){
   const rate=settled.length?(hits/settled.length*100).toFixed(1)+"%":"暂无";
   const ev=settled.length?(hits*80-(settled.length-hits)*100)/settled.length:null;
   const items=thirtyMinuteHistory.slice().reverse().slice(0,10);
-  el.innerHTML="<div class='history-summary'>30分钟信号已结算 "+settled.length+" 条 · 方向胜率 "+rate+"（80%赔付平衡线55.6%）"+(ev===null?"":" · 每押100期望 "+(ev>=0?"+":"")+ev.toFixed(2))+" · 每30分钟至多记录一条</div>"+
+  const strongSettled=settled.filter(x=>x.strong);
+  const strongRate=strongSettled.length?(strongSettled.filter(x=>x.correct).length/strongSettled.length*100).toFixed(1)+"%":"暂无";
+  el.innerHTML="<div class='history-summary'>30分钟信号已结算 "+settled.length+" 条 · 方向胜率 "+rate+"（80%赔付平衡线55.6%）"+(ev===null?"":" · 每押100期望 "+(ev>=0?"+":"")+ev.toFixed(2))+" · 强信号 "+strongSettled.length+" 条胜率 "+strongRate+" · 每30分钟至多记录一条</div>"+
     items.map(x=>{
-      const side=x.side==="long"?"买涨观察":"买跌观察";
+      const side=(x.strong?"强信号·":"")+(x.side==="long"?"买涨观察":"买跌观察");
       const result=x.outcome==="up"?"30分钟后上涨":x.outcome==="down"?"30分钟后下跌":x.outcome==="flat"?"30分钟后近乎持平":x.outcome==="unverified"?"数据缺口，无法核验":"等待30分钟核验";
       const verdict=x.correct===true?" · 命中":x.correct===false?" · 未命中":"";
       return "<div class='history-row'><span>"+new Date(x.signalTime).toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})+"</span><b class='"+(x.side==="long"?"history-up":"history-down")+"'>"+side+"</b><span>$"+fmt(x.entryPrice)+"</span><span>"+result+verdict+"</span></div>";
@@ -489,8 +496,8 @@ async function loadTenMinuteForecast(){
     const momentumVote=momentum5>0.025&&momentum10>0.04?1:momentum5< -0.025&&momentum10< -0.04?-1:0;
     const score=trend+macdVote+rsiVote+volumeVote+vwapVote+bbVote+momentumVote;
     const z20=bbStd>0?(last.close-bbMid)/bbStd:0;
-    renderPriceEntryOpportunity(windowBars,atr,atrPct,atrExtreme,z20,score,10);
-    renderPriceEntryOpportunity(windowBars,atr,atrPct,atrExtreme,z20,score,30);
+    renderPriceEntryOpportunity(windowBars,atr,atrPct,atrExtreme,z20,score,10,momentum10);
+    renderPriceEntryOpportunity(windowBars,atr,atrPct,atrExtreme,z20,score,30,momentum10);
     const positiveVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v>0).length;
     const negativeVotes=[trend,macdVote,rsiVote,volumeVote,vwapVote,bbVote,momentumVote].filter(v=>v<0).length;
     // Backtest (2026-07..12, 264,960 bars): using this score trend-
@@ -513,8 +520,8 @@ async function loadTenMinuteForecast(){
     // 80% payout).
     const entrySide=!atrExtreme&&z20<=-2&&last.close>last.open&&score<=-5?"long":
       !atrExtreme&&z20>=2&&last.close<last.open&&score>=5?"short":"wait";
-    recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side:entrySide,score,atrPct,createdAt:Date.now(),outcome:null,correct:null});
-    recordThirtyMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+1800000,entryPrice:last.close,side:entrySide,score,atrPct,createdAt:Date.now(),outcome:null,correct:null});
+    recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side:entrySide,score,atrPct,strong:Math.abs(momentum10)>=0.30,createdAt:Date.now(),outcome:null,correct:null});
+    recordThirtyMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+1800000,entryPrice:last.close,side:entrySide,score,atrPct,strong:Math.abs(momentum10)>=0.30,createdAt:Date.now(),outcome:null,correct:null});
     tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
     if(badge){badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");}
     if(title)title.textContent=headline;
