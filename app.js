@@ -286,10 +286,10 @@ function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zV
   // payout. Relaxing z below
   // 2 dropped win rate under breakeven at every score threshold.
   // In-sample subset, still needs out-of-sample validation.
-  const stretchedDown=zValue<=-2&&last.close>last.open&&scoreValue<=-5;
-  const stretchedUp=zValue>=2&&last.close<last.open&&scoreValue>=5;
+  const stretchedDown=zValue<=-1.9&&last.close>last.open&&scoreValue<=-5;
+  const stretchedUp=zValue>=1.9&&last.close<last.open&&scoreValue>=5;
   if(!stretchedDown&&!stretchedUp){
-    wait("当前偏离 "+zValue.toFixed(2)+"σ、状态评分 "+scoreValue+"；需要偏离达到2σ、评分达到±5且出现反向收盘K线，才提示事件合约观察。");
+    wait("当前偏离 "+zValue.toFixed(2)+"σ、状态评分 "+scoreValue+"；需要偏离达到1.9σ、评分达到±5且出现反向收盘K线，才提示事件合约观察。");
     return;
   }
   const side=stretchedDown?"long":"short";
@@ -304,7 +304,7 @@ function renderPriceEntryOpportunity(bars, atrValue, atrPctValue, atrExtreme, zV
   badge.textContent=(strong?"强信号 · ":"")+(horizonMin===30?"30分钟事件合约：":"事件合约：")+(side==="long"?"买涨观察":"买跌观察");
   badge.className="signal "+(side==="long"?"up":"down");
   title.textContent=(side==="long"?"超卖后首根阳线":"超买后首根阴线")+" · 参考价 $"+fmt(last.close);
-  reason.textContent="偏离 "+zValue.toFixed(2)+"σ、评分 "+scoreValue+"、近10分钟涨跌幅 "+momentum10Pct.toFixed(2)+"% 后出现反向收盘。"+(horizonMin===30?"30分钟到期全年回测胜率55.1%（约8.8次/天），低于80%赔付平衡线55.6%，期望为负，仅供对比观察。":"全年回测方向胜率55.8%（约9.6次/天），80%赔付平衡线55.6%，边际极薄；未参与调参的2026上半年胜率54.1%。")+"参考失效位 $"+fmt(invalidation)+"。控制单笔仓位。";
+  reason.textContent="偏离 "+zValue.toFixed(2)+"σ、评分 "+scoreValue+"、近10分钟涨跌幅 "+momentum10Pct.toFixed(2)+"% 后出现反向收盘。"+(horizonMin===30?"30分钟到期全年回测胜率55.1%（约8.8次/天），低于80%赔付平衡线55.6%，期望为负，仅供对比观察。":"全年回测方向胜率54.6%（约14.4次/天），低于80%赔付平衡线55.6%，整体期望为负；其中强信号胜率56.4%（约6.3次/天，上下半年均高于平衡线），普通信号53.3%不建议跟。")+"参考失效位 $"+fmt(invalidation)+"。控制单笔仓位。";
   updated.textContent="触发时间 "+new Date(last.time+60000).toLocaleTimeString("zh-CN")+" · 基于已收盘1分钟K线；数据延迟超过3分钟自动失效。";
 }
 
@@ -314,8 +314,8 @@ let tenMinuteForecastHistory=[];
 // v4 key: records only the event-contract entry combo (reversal candle
 // + |z|>=2 + |score|>=5) and settles by direction for 80% payout stats.
 // Older keys (trend signals, exhaustion observations) are left untouched.
-try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistoryV4")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-500);}catch(e){tenMinuteForecastHistory=[];}
-function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistoryV4",JSON.stringify(tenMinuteForecastHistory.slice(-500)));}catch(e){}}
+try{tenMinuteForecastHistory=JSON.parse(localStorage.getItem("btcQuant10mHistoryV5")||"[]");if(!Array.isArray(tenMinuteForecastHistory))tenMinuteForecastHistory=[];tenMinuteForecastHistory=tenMinuteForecastHistory.slice(-500);}catch(e){tenMinuteForecastHistory=[];}
+function saveTenMinuteHistory(){try{localStorage.setItem("btcQuant10mHistoryV5",JSON.stringify(tenMinuteForecastHistory.slice(-500)));}catch(e){}}
 let historyPage=0;
 function renderTenMinuteHistory(){
   const el=$("tenMinHistory");if(!el)return;
@@ -393,8 +393,8 @@ function recordTenMinuteForecast(item){
 // 30-minute event-contract history: same trigger as the 10-minute combo,
 // settled 30 minutes later, at most one record per 30 minutes.
 let thirtyMinuteHistory=[];
-try{thirtyMinuteHistory=JSON.parse(localStorage.getItem("btcQuant30mHistoryV1")||"[]");if(!Array.isArray(thirtyMinuteHistory))thirtyMinuteHistory=[];thirtyMinuteHistory=thirtyMinuteHistory.slice(-500);}catch(e){thirtyMinuteHistory=[];}
-function saveThirtyMinuteHistory(){try{localStorage.setItem("btcQuant30mHistoryV1",JSON.stringify(thirtyMinuteHistory.slice(-500)));}catch(e){}}
+try{thirtyMinuteHistory=JSON.parse(localStorage.getItem("btcQuant30mHistoryV2")||"[]");if(!Array.isArray(thirtyMinuteHistory))thirtyMinuteHistory=[];thirtyMinuteHistory=thirtyMinuteHistory.slice(-500);}catch(e){thirtyMinuteHistory=[];}
+function saveThirtyMinuteHistory(){try{localStorage.setItem("btcQuant30mHistoryV2",JSON.stringify(thirtyMinuteHistory.slice(-500)));}catch(e){}}
 function renderThirtyMinuteHistory(){
   const el=$("thirtyMinHistory");if(!el)return;
   const settled=thirtyMinuteHistory.filter(x=>(x.side==="long"||x.side==="short")&&(x.outcome==="up"||x.outcome==="down"||x.outcome==="flat"));
@@ -522,8 +522,8 @@ async function loadTenMinuteForecast(){
     // History tracks the tradable event-contract combo, not the broader
     // exhaustion observation shown above (53.9% win rate, negative EV at
     // 80% payout).
-    const entrySide=!atrExtreme&&z20<=-2&&last.close>last.open&&score<=-5?"long":
-      !atrExtreme&&z20>=2&&last.close<last.open&&score>=5?"short":"wait";
+    const entrySide=!atrExtreme&&z20<=-1.9&&last.close>last.open&&score<=-5?"long":
+      !atrExtreme&&z20>=1.9&&last.close<last.open&&score>=5?"short":"wait";
     const candleRange=Math.max(last.high-last.low,1e-9);
     const rejectionWick=(entrySide==="long"?(Math.min(last.open,last.close)-last.low):(last.high-Math.max(last.open,last.close)))/candleRange;
     const strongSignal=entrySide!=="wait"&&(Math.abs(momentum10)>=0.30||rejectionWick>=0.5);
