@@ -436,10 +436,10 @@ async function loadTenMinuteForecast(){
   const badge=$("tenMinSignal"), title=$("tenMinTitle"), reason=$("tenMinReason"), updated=$("tenMinUpdated");
   const details=$("tenMinIndicators");
   // Prevent overlapping polls from invalidating the active request.
-  if(!badge||!title||!reason||!updated||tenMinuteLoading)return;
+  if(tenMinuteLoading)return;
   tenMinuteLoading=true;
   const requestVersion=++tenMinuteRequestVersion;
-  title.textContent="正在获取币安1分钟K线…";
+  if(title)title.textContent="正在获取币安1分钟K线…";
   let rows=null,sourceName="",errors=[];
   try{
     const urls=[
@@ -516,9 +516,9 @@ async function loadTenMinuteForecast(){
     recordTenMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+600000,entryPrice:last.close,side:entrySide,score,atrPct,createdAt:Date.now(),outcome:null,correct:null});
     recordThirtyMinuteForecast({barTime:last.time,signalTime,targetTime:signalTime+1800000,entryPrice:last.close,side:entrySide,score,atrPct,createdAt:Date.now(),outcome:null,correct:null});
     tenMinuteMarkerSide=side;renderTenMinuteSignalMarker();
-    badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");
-    title.textContent=headline;
-    reason="状态评分 "+score+"/9（正=刚刚涨得多，负=刚刚跌得多）；偏多指标 "+positiveVotes+"/7，偏空指标 "+negativeVotes+"/7。价格偏离20分钟均值 "+z20.toFixed(2)+"σ，RSI "+rsi.toFixed(1)+"，量能 "+volRatio.toFixed(2)+"倍。ATR波动 "+atrPct.toFixed(3)+"%（近4小时第"+Math.round(atrPercentile)+"百分位）。回测显示极端状态后10分钟更易反转而非延续；边际小于交易成本，仅供观察。";
+    if(badge){badge.textContent=label;badge.className="signal "+(side==="long"?"up":side==="short"?"down":"wait");}
+    if(title)title.textContent=headline;
+    if(reason)reason.textContent="状态评分 "+score+"/9（正=刚刚涨得多，负=刚刚跌得多）；偏多指标 "+positiveVotes+"/7，偏空指标 "+negativeVotes+"/7。价格偏离20分钟均值 "+z20.toFixed(2)+"σ，RSI "+rsi.toFixed(1)+"，量能 "+volRatio.toFixed(2)+"倍。ATR波动 "+atrPct.toFixed(3)+"%（近4小时第"+Math.round(atrPercentile)+"百分位）。回测显示极端状态后10分钟更易反转而非延续；边际小于交易成本，仅供观察。";
     if(details){
       const rowsHtml=[
         ["EMA 9/21/50",trend>0?"多头排列":trend<0?"空头排列":"未形成趋势"],
@@ -533,14 +533,14 @@ async function loadTenMinuteForecast(){
       ];
       details.innerHTML=rowsHtml.map(x=>"<div class='indicator-item'><span>"+x[0]+"</span><b>"+x[1]+"</b></div>").join("");
     }
-    updated.textContent="Binance · 最近4小时240根连续已收盘1分钟K线 · 仅极端状态记录观察 · 10分钟后核验 · "+new Date().toLocaleTimeString("zh-CN");
+    if(updated)updated.textContent="Binance · 最近4小时240根连续已收盘1分钟K线 · 仅极端状态记录观察 · 10分钟后核验 · "+new Date().toLocaleTimeString("zh-CN");
   }catch(e){
     if(requestVersion!==tenMinuteRequestVersion)return;
-    badge.textContent="观望";badge.className="signal wait";title.textContent="数据不足，暂不输出方向";
-    reason=e.message||"指标计算失败";tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();
+    if(badge){badge.textContent="观望";badge.className="signal wait";}if(title)title.textContent="数据不足，暂不输出方向";
+    if(reason)reason.textContent=e.message||"指标计算失败";tenMinuteMarkerSide="wait";renderTenMinuteSignalMarker();
     setPriceEntryWait("状态数据暂停更新，反转确认提示同步失效，等待数据恢复。");setPriceEntryWait("状态数据暂停更新，反转确认提示同步失效，等待数据恢复。","entry30");
     if(details)details.innerHTML="";
-    updated.textContent="暂停生成新记录 · 数据恢复后自动重试";
+    if(updated)updated.textContent="暂停生成新记录 · 数据恢复后自动重试";
   }finally{
     tenMinuteLoading=false;
   }
